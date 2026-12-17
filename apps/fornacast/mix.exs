@@ -26,13 +26,14 @@ defmodule Fornacast.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      # TODO(upstream): gsmlg-dev/concord#127 — verify legacy Turso CHECK migrations before updating Ecto SQL.
       {:ecto_sql, "~> 3.14"},
       # TODO(upstream): gsmlg-dev/concord#77
-      {:ex_turso, "~> 3.1"},
+      {:ex_turso, "~> 3.2"},
       # TODO(upstream): gsmlg-dev/concord#76
-      {:concord, "~> 3.1"},
+      {:concord, "~> 3.2"},
       {:postgrex, "~> 0.23"},
-      {:formata, "~> 0.3"},
+      {:formata, "~> 0.4"},
       {:phoenix_pubsub, "~> 2.4"}
     ]
   end

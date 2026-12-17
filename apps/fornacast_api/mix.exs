@@ -40,9 +40,9 @@ defmodule FornacastAPI.MixProject do
       {:phoenix, "~> 1.8"},
       {:gaoxy_http, "~> 0.16"},
       {:websock_adapter, "~> 0.16", hex: :gaoxy_websock_adapter, override: true},
-      {:absinthe, "~> 1.12"},
-      {:absinthe_plug, "~> 1.5"},
-      {:formata, "~> 0.3"},
+      {:absinthe, "~> 1.14"},
+      {:absinthe_plug, "~> 1.6"},
+      {:formata, "~> 0.4"},
       {:open_api_spex, "~> 3.22", only: :test, runtime: false}
     ]
   end

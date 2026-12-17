@@ -358,6 +358,7 @@ config :duskmoon_bundler, :fornacast_web,
     css: Path.join(fornacast_web_path, "assets/css/app.css"),
     sources: [
       %{base: Path.expand("../deps/duskmoon_phoenix/lib", __DIR__), pattern: "**/*.{ex,heex}"},
+      %{base: Path.expand("../deps/duskmoon_phoenix/assets/js", __DIR__), pattern: "**/*.js"},
       %{base: Path.join(fornacast_component_path, "lib"), pattern: "**/*.{ex,heex,eex}"},
       %{base: Path.join(fornacast_web_path, "lib"), pattern: "**/*.{ex,heex,eex}"},
       %{base: Path.join(fornacast_web_path, "assets"), pattern: "**/*.{js,ts,jsx,tsx}"}

@@ -1,8 +1,8 @@
+@import "duskmoon_phoenix/css";
 @import "tailwindcss";
 @plugin "@duskmoon-dev/core/plugin";
 @import "@duskmoon-dev/core/themes/sunshine";
 @import "@duskmoon-dev/core/themes/moonlight";
-@import "duskmoon_phoenix/css";
 @import "duskmoon_phoenix/elements.css";
 
 @layer base {

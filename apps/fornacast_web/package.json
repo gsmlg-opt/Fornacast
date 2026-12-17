@@ -2,9 +2,9 @@
   "name": "fornacast-web",
   "private": true,
   "dependencies": {
-    "@duskmoon-dev/core": "2.1.0",
-    "@duskmoon-dev/el-alert": "2.1.0",
-    "duskmoon_phoenix": "2.1.0",
+    "@duskmoon-dev/core": "2.6.1",
+    "@duskmoon-dev/el-alert": "2.6.1",
+    "duskmoon_phoenix": "2.6.1",
     "tailwindcss": "4.3.5",
     "fornacast-component": "*"
   }

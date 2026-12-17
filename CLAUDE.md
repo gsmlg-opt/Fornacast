@@ -1,6 +1,6 @@
 ## UI Library
 
-This project uses DuskMoon Web 2. Lock its Hex and npm dependencies to the same published version.
+This project uses DuskMoon Web 2.6. Declare the Hex dependency as `~> 2.6` and keep the resolved Hex and npm versions on the same stable release.
 
 - **`duskmoon_phoenix`** - Phoenix components on Hex and native CSS and JavaScript on npm
 - **`@duskmoon-dev/core`** - Core Tailwind CSS plugin and utilities
