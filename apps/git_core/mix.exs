@@ -26,7 +26,8 @@ defmodule GitCore.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
-      {:erlexec, "~> 2.6"},
+      # Link exec-port against the libc used by the build host and release runtime.
+      {:erlexec, "~> 2.6", system_env: [{"REBUILD_ERLEXEC", "1"}]},
       {:rustler, "~> 0.38"}
     ]
   end
