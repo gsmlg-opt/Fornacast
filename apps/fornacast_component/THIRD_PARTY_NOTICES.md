@@ -13,7 +13,15 @@ version 9.16.7. The Git component source was verified against commit
 Local changes rename exports/selectors, add independent repository-name links,
 and adapt clipboard tests to Node's built-in test runner.
 
-## MIT license
+## Duskmoon Icons
+
+The original [Duskmoon UI icons](https://github.com/duskmoon-dev/design/tree/main/icons/ui)
+by Duskmoon design / OpenAI and the [`duskmoon_icons` implementation](https://github.com/duskmoon-dev/duskmoon-web/tree/main/phoenix/apps/duskmoon_icons)
+© 2022 Jonathan Gao are licensed under
+[CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/).
+Fornacast renders the original artwork from the package.
+
+## MIT license for the adapted Phoenix Duskmoon UI components
 
 Copyright (c) 2022 Jonathan Gao
 

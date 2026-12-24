@@ -48,15 +48,15 @@ defmodule FornacastWeb.RepositoryView do
     chrome = result.chrome
 
     [
-      {:code, "Code", code_path(chrome), "code-tags", nil},
-      {:commits, "Commits", commits_path(chrome), "source-commit", commit_count(result)},
-      {:branches, "Branches", refs_path(chrome, :branch), "source-branch",
+      {:code, "Code", code_path(chrome), "ui:code", nil},
+      {:commits, "Commits", commits_path(chrome), "ui:git-commit", commit_count(result)},
+      {:branches, "Branches", refs_path(chrome, :branch), "ui:git-branch",
        chrome.ref_summary.branch_count},
-      {:tags, "Tags", refs_path(chrome, :tag), "tag-outline", chrome.ref_summary.tag_count},
-      {:releases, "Releases", releases_path(chrome), "tag-outline", nil},
-      {:issues, "Issues", issues_path(chrome), "alert-circle-outline",
+      {:tags, "Tags", refs_path(chrome, :tag), "ui:tag", chrome.ref_summary.tag_count},
+      {:releases, "Releases", releases_path(chrome), "ui:tag", nil},
+      {:issues, "Issues", issues_path(chrome), "ui:git-issue",
        chrome.collaboration_counts.issues},
-      {:pulls, "Pull Requests", pulls_path(chrome), "source-pull",
+      {:pulls, "Pull Requests", pulls_path(chrome), "ui:git-pull-request",
        chrome.collaboration_counts.pull_requests}
     ]
     |> Enum.map(fn {key, label, href, icon, count} ->

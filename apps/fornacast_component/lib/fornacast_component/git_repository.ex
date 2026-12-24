@@ -11,7 +11,7 @@ defmodule FornacastComponent.GitRepository do
   """
   use Phoenix.Component
 
-  import DuskmoonPhoenix.Component.Icon.Icons
+  import Duskmoon.Icons, only: [dm_icon: 1]
 
   @doc """
   Renders a repository header with identity, visibility, default ref, metadata,
@@ -42,7 +42,7 @@ defmodule FornacastComponent.GitRepository do
   attr(:rest, :global)
 
   slot(:meta, doc: "metadata items displayed below the title") do
-    attr(:icon, :string, doc: "Material Design icon name")
+    attr(:icon, :string, doc: "Duskmoon icon ID")
     attr(:class, :any, doc: "metadata item CSS classes")
   end
 
@@ -63,7 +63,7 @@ defmodule FornacastComponent.GitRepository do
       <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
         <div class="min-w-0 space-y-2">
           <div class="flex min-w-0 flex-wrap items-center gap-2">
-            <.dm_mdi name="source-repository" class="h-5 w-5 shrink-0 text-on-surface-variant" />
+            <.dm_icon name="ui:git-repository" class="h-5 w-5 shrink-0 text-on-surface-variant" />
             <h1 class="min-w-0 break-all text-xl font-semibold leading-7 text-on-surface">
               <span :if={@owner not in [nil, ""]} class="font-normal text-on-surface-variant">
                 <%= if @owner_href not in [nil, ""] do %>
@@ -91,7 +91,7 @@ defmodule FornacastComponent.GitRepository do
               :if={@default_ref not in [nil, ""]}
               class="inline-flex min-w-0 items-center gap-1 rounded-md border border-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant"
             >
-              <.dm_mdi name="source-branch" class="h-3.5 w-3.5 shrink-0" />
+              <.dm_icon name="ui:git-branch" class="h-3.5 w-3.5 shrink-0" />
               <span class="min-w-0 break-all">{@default_ref}</span>
             </span>
           </div>
@@ -109,7 +109,7 @@ defmodule FornacastComponent.GitRepository do
               :for={item <- @meta}
               class={["inline-flex min-w-0 items-center gap-1.5", item[:class]]}
             >
-              <.dm_mdi :if={item[:icon]} name={item[:icon]} class="h-4 w-4 shrink-0" />
+              <.dm_icon :if={item[:icon]} name={item[:icon]} class="h-4 w-4 shrink-0" />
               <span class="min-w-0 break-words">{render_slot(item)}</span>
             </span>
           </div>
@@ -143,7 +143,7 @@ defmodule FornacastComponent.GitRepository do
     attr(:patch, :string, doc: "LiveView patch destination")
     attr(:replace, :boolean, doc: "replace browser history for LiveView links")
     attr(:active, :boolean, doc: "mark item as current page")
-    attr(:icon, :string, doc: "Material Design icon name")
+    attr(:icon, :string, doc: "Duskmoon icon ID")
     attr(:count, :any, doc: "optional count badge")
     attr(:class, :any, doc: "item CSS classes")
   end
@@ -170,7 +170,7 @@ defmodule FornacastComponent.GitRepository do
             ]}
             aria-current={item[:active] && "page"}
           >
-            <.dm_mdi :if={item[:icon]} name={item[:icon]} class="h-4 w-4 shrink-0" />
+            <.dm_icon :if={item[:icon]} name={item[:icon]} class="h-4 w-4 shrink-0" />
             <span class="whitespace-nowrap">
               <%= if item[:inner_block] do %>
                 {render_slot(item)}
@@ -276,7 +276,10 @@ defmodule FornacastComponent.GitRepository do
 
   defp git_tree_entry_content(assigns) do
     ~H"""
-    <.dm_mdi name={tree_icon(@row[:kind])} class={["h-5 w-5 shrink-0", tree_icon_class(@row[:kind])]} />
+    <.dm_icon
+      name={tree_icon(@row[:kind])}
+      class={["h-5 w-5 shrink-0", tree_icon_class(@row[:kind])]}
+    />
     <span class="min-w-0 flex-1">
       <span class="block min-w-0 break-all font-medium text-on-surface">
         {@row[:name] || render_slot(@row)}
@@ -428,10 +431,10 @@ defmodule FornacastComponent.GitRepository do
         </div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-on-surface-variant">
           <span :if={@author not in [nil, ""]} class="inline-flex items-center gap-1">
-            <.dm_mdi name="account" class="h-4 w-4" /> {@author}
+            <.dm_icon name="ui:user" class="h-4 w-4" /> {@author}
           </span>
           <span :if={@committed_at not in [nil, ""]} class="inline-flex items-center gap-1">
-            <.dm_mdi name="clock-outline" class="h-4 w-4" /> {@committed_at}
+            <.dm_icon name="ui:clock" class="h-4 w-4" /> {@committed_at}
           </span>
           <span
             :if={has_stats?(@changed_files, @additions, @deletions)}
@@ -638,10 +641,10 @@ defmodule FornacastComponent.GitRepository do
     |> Enum.map_join(" ", &to_string/1)
   end
 
-  defp tree_icon(kind) when kind in [:folder, "folder", :dir, "dir"], do: "folder"
-  defp tree_icon(kind) when kind in [:submodule, "submodule"], do: "source-repository"
-  defp tree_icon(kind) when kind in [:symlink, "symlink"], do: "file-link-outline"
-  defp tree_icon(_kind), do: "file-document-outline"
+  defp tree_icon(kind) when kind in [:folder, "folder", :dir, "dir"], do: "ui:folder"
+  defp tree_icon(kind) when kind in [:submodule, "submodule"], do: "ui:git-submodule"
+  defp tree_icon(kind) when kind in [:symlink, "symlink"], do: "ui:file-symlink"
+  defp tree_icon(_kind), do: "ui:file-text"
 
   defp tree_icon_class(kind) when kind in [:folder, "folder", :dir, "dir"], do: "text-warning"
   defp tree_icon_class(kind) when kind in [:submodule, "submodule"], do: "text-info"

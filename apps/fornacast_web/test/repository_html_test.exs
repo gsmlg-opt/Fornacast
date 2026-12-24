@@ -310,6 +310,21 @@ defmodule FornacastWeb.RepositoryHTMLTest do
     refute html =~ "<select"
   end
 
+  test "repository metadata and every navigation tab render original Duskmoon icons" do
+    document = code_result() |> render_result() |> LazyHTML.from_fragment()
+    assert Enum.empty?(LazyHTML.query(document, "[data-icon-missing]"))
+
+    for {section, expected} <- [
+          {"#repository-identity",
+           ~w(ui:git-repository ui:git-branch ui:git-branch ui:git-commit ui:clock)},
+          {"#repository-navigation",
+           ~w(ui:code ui:git-commit ui:git-branch ui:tag ui:tag ui:git-issue ui:git-pull-request)}
+        ] do
+      icons = LazyHTML.query(document, "#{section} svg[aria-hidden=true]")
+      assert LazyHTML.attribute(icons, "data-icon") == expected
+    end
+  end
+
   test "code page maps commit-aware tree, safe README, partial analysis, and optional failures" do
     html = render_result(code_result())
 
@@ -754,6 +769,8 @@ defmodule FornacastWeb.RepositoryHTMLTest do
   test "DuskMoon client packages match the server-rendered components" do
     manifest = Path.expand("../package.json", __DIR__) |> File.read!() |> JSON.decode!()
     server_version = :duskmoon_phoenix |> Application.spec(:vsn) |> to_string()
+
+    assert to_string(Application.spec(:duskmoon_icons, :vsn)) == server_version
 
     for package <- ~w(duskmoon_phoenix @duskmoon-dev/core @duskmoon-dev/el-alert) do
       assert Map.fetch!(manifest["dependencies"], package) == server_version

@@ -40,7 +40,8 @@ defmodule FornacastWeb.MixProject do
       {:git_transport, in_umbrella: true},
       {:phoenix, "~> 1.8"},
       {:phoenix_session_process, "~> 1.0"},
-      {:duskmoon_phoenix, "~> 2.6"},
+      {:duskmoon_phoenix, "~> 2.8"},
+      {:duskmoon_icons, "~> 2.8"},
       {:duskmoon_bundler_runtime, "~> 10.1"},
       # TODO(upstream): duskmoon-dev/duskmoon-bundler#61 — verify OXC retries refresh expired download URLs.
       {:duskmoon_bundler, "~> 10.1", runtime: Mix.env() == :dev},

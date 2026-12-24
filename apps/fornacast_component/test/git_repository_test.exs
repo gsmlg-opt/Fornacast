@@ -15,7 +15,7 @@ defmodule FornacastComponent.GitRepositoryTest do
           default_ref: "main",
           description: "DuskMoon UI for Phoenix",
           meta: [
-            %{icon: "source-commit", inner_block: fn _, _ -> "b91d64a" end}
+            %{icon: "ui:git-commit", inner_block: fn _, _ -> "b91d64a" end}
           ],
           action: [
             %{inner_block: fn _, _ -> "Settings" end}
@@ -33,6 +33,7 @@ defmodule FornacastComponent.GitRepositoryTest do
       assert result =~ "DuskMoon UI for Phoenix"
       assert result =~ "b91d64a"
       assert result =~ "Settings"
+      assert icon_names(result) == ~w(ui:git-repository ui:git-branch ui:git-commit)
     end
 
     test "links organization and personal owners without including the slash" do
@@ -162,7 +163,7 @@ defmodule FornacastComponent.GitRepositoryTest do
       result =
         render_component(&fc_git_repository_nav/1, %{
           item: [
-            %{label: "Code", href: "/repos/demo", icon: "code-tags", active: true},
+            %{label: "Code", href: "/repos/demo", icon: "ui:code", active: true},
             %{label: "Commits", navigate: "/repos/demo/commits", replace: true, count: 12},
             %{label: "Branches", patch: "/repos/demo?tab=branches"}
           ]
@@ -194,7 +195,8 @@ defmodule FornacastComponent.GitRepositoryTest do
               active: true,
               meta: "4 KB"
             },
-            %{kind: "submodule", name: "vendor/theme", path: "vendor/theme", meta: "a13f9c2"}
+            %{kind: "submodule", name: "vendor/theme", path: "vendor/theme", meta: "a13f9c2"},
+            %{kind: :symlink, name: "current"}
           ]
         })
 
@@ -206,6 +208,7 @@ defmodule FornacastComponent.GitRepositoryTest do
       assert result =~ ~s[aria-current="true"]
       assert result =~ "vendor/theme"
       assert result =~ "a13f9c2"
+      assert icon_names(result) == ~w(ui:folder ui:file-text ui:git-submodule ui:file-symlink)
     end
 
     test "renders empty state" do
@@ -302,6 +305,7 @@ defmodule FornacastComponent.GitRepositoryTest do
       assert result =~ "b91d64a5f5a"
       assert result =~ "Jonathan"
       assert result =~ "2 minutes ago"
+      assert icon_names(result) == ~w(ui:user ui:clock)
       assert result =~ "Render repository data without client tabs."
       assert result =~ "1 file"
       assert result =~ "+2"
@@ -365,6 +369,12 @@ defmodule FornacastComponent.GitRepositoryTest do
       assert custom =~ "Push existing"
       assert custom =~ "git push -u origin main"
     end
+  end
+
+  defp icon_names(html) do
+    document = LazyHTML.from_fragment(html)
+    assert Enum.empty?(LazyHTML.query(document, "[data-icon-missing]"))
+    LazyHTML.attribute(LazyHTML.query(document, "svg[aria-hidden=true]"), "data-icon")
   end
 
   defp normalized_heading(document) do

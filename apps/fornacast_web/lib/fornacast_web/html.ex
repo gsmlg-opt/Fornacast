@@ -3,6 +3,8 @@ defmodule FornacastWeb.HTML do
 
   use Phoenix.Component
 
+  alias Duskmoon.Icons
+
   import Phoenix.HTML
   import DuskmoonPhoenix.Component.DataDisplay.Tooltip, only: [dm_tooltip: 1]
   import Plug.Conn, except: [assign: 3]
@@ -243,28 +245,30 @@ defmodule FornacastWeb.HTML do
     """
   end
 
+  defp menu_caret, do: Icons.svg_string("ui:caret-down", width: 12, height: 12)
+
   defp create_menu do
     """
     <details class="appbar-create-menu">
       <summary class="create-menu-trigger" aria-label="Create new" title="Create new">
-        <span class="create-menu-plus" aria-hidden="true"></span>
-        <span class="create-menu-caret" aria-hidden="true"></span>
+        #{Icons.svg_string("ui:add", width: 16, height: 16)}
+        #{menu_caret()}
       </summary>
       <div class="create-menu" role="menu">
         <a class="create-menu-item" href="/repos/new">
-          <span class="create-menu-icon create-menu-icon-repo" aria-hidden="true"></span>
+          #{Icons.svg_string("ui:git-repository")}
           <span>New repository</span>
         </a>
         <a class="create-menu-item" href="/repos/import">
-          <span class="create-menu-icon create-menu-icon-import" aria-hidden="true"></span>
+          #{Icons.svg_string("ui:import")}
           <span>Import repository</span>
         </a>
         <a class="create-menu-item" href="/organizations/new">
-          <span class="create-menu-icon create-menu-icon-org" aria-hidden="true"></span>
+          #{Icons.svg_string("ui:organization")}
           <span>New organization</span>
         </a>
         <a class="create-menu-item" href="/organizations/import">
-          <span class="create-menu-icon create-menu-icon-import" aria-hidden="true"></span>
+          #{Icons.svg_string("ui:import")}
           <span>Import organization</span>
         </a>
       </div>
@@ -283,7 +287,7 @@ defmodule FornacastWeb.HTML do
     <details class="repo-menu">
       <summary class="repo-menu-trigger" aria-label="User repositories" title="User repositories">
         <span>User Repos</span>
-        <span class="appbar-menu-caret" aria-hidden="true"></span>
+        #{menu_caret()}
       </summary>
       <div class="repo-menu-list" role="menu">
         #{items}
@@ -310,7 +314,7 @@ defmodule FornacastWeb.HTML do
     <details class="account-menu">
       <summary class="account-menu-trigger" aria-label="Account menu" title="Account menu">
         <span>@#{escape(account_label(current_user))}</span>
-        <span class="appbar-menu-caret" aria-hidden="true"></span>
+        #{menu_caret()}
       </summary>
       <div class="account-menu-list" role="menu">
         <a class="account-menu-item" href="#{escape(account_profile_path(current_user))}">Profile</a>

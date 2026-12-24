@@ -228,14 +228,14 @@ defmodule FornacastComponent.RepositoryLayoutTest do
           label: "Code",
           href: "/gsmlg-opt/agent-note/blob?ref=refs%2Fheads%2Ffeature%2Fui&path=README.md",
           active: true,
-          icon: "code-tags",
+          icon: "ui:code",
           count: nil
         },
         %{
           label: "Issues",
           href: "/gsmlg-opt/agent-note/issues",
           active: false,
-          icon: "alert-circle-outline",
+          icon: "ui:git-issue",
           count: 0
         }
       ],

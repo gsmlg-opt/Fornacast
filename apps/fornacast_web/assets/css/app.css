@@ -273,39 +273,6 @@
     white-space: nowrap;
   }
 
-  .create-menu-plus {
-    position: relative;
-    width: 1rem;
-    height: 1rem;
-    flex: 0 0 1rem;
-  }
-
-  .create-menu-plus::before,
-  .create-menu-plus::after {
-    content: "";
-    position: absolute;
-    inset: 50% auto auto 50%;
-    width: 0.9rem;
-    height: 2px;
-    border-radius: 999px;
-    background-color: currentColor;
-    transform: translate(-50%, -50%);
-  }
-
-  .create-menu-plus::after {
-    transform: translate(-50%, -50%) rotate(90deg);
-  }
-
-  .create-menu-caret,
-  .appbar-menu-caret {
-    width: 0;
-    height: 0;
-    flex: 0 0 auto;
-    border-top: 5px solid currentColor;
-    border-right: 4px solid transparent;
-    border-left: 4px solid transparent;
-  }
-
   .repo-menu-list,
   .create-menu,
   .account-menu-list {
@@ -400,74 +367,11 @@
     color: var(--color-on-surface);
   }
 
-  .create-menu-icon {
-    position: relative;
+  .create-menu-item svg {
     width: 1.25rem;
     height: 1.25rem;
     flex: 0 0 1.25rem;
     color: var(--color-on-surface-variant);
-  }
-
-  .create-menu-icon::before,
-  .create-menu-icon::after {
-    content: "";
-    position: absolute;
-  }
-
-  .create-menu-icon-repo::before {
-    inset: 0.2rem 0.15rem 0.15rem;
-    border: 1.5px solid currentColor;
-    border-radius: 3px;
-  }
-
-  .create-menu-icon-repo::after {
-    top: 0.2rem;
-    left: 50%;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-top: 1.5px solid currentColor;
-    border-left: 1.5px solid currentColor;
-    transform: translateX(-50%) rotate(45deg);
-  }
-
-  .create-menu-icon-import::before {
-    inset: 0.18rem 0.2rem 0.22rem;
-    border: 1.5px solid currentColor;
-    border-radius: 3px;
-  }
-
-  .create-menu-icon-import::after {
-    top: 0.42rem;
-    left: 0.36rem;
-    width: 0.55rem;
-    height: 0.55rem;
-    border-top: 1.5px solid currentColor;
-    border-right: 1.5px solid currentColor;
-    transform: rotate(45deg);
-  }
-
-  .create-menu-icon-org::before {
-    inset: 0.2rem 0.15rem 0.15rem;
-    border: 1.5px solid currentColor;
-    border-radius: 2px;
-  }
-
-  .create-menu-icon-org::after {
-    top: 0.38rem;
-    left: 0.35rem;
-    width: 0.16rem;
-    height: 0.16rem;
-    border-radius: 999px;
-    background-color: currentColor;
-    box-shadow:
-      0.32rem 0 currentColor,
-      0.64rem 0 currentColor,
-      0 0.32rem currentColor,
-      0.32rem 0.32rem currentColor,
-      0.64rem 0.32rem currentColor,
-      0 0.64rem currentColor,
-      0.32rem 0.64rem currentColor,
-      0.64rem 0.64rem currentColor;
   }
 
   .appbar-workspace-nav {

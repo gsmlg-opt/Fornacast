@@ -136,6 +136,12 @@ defmodule FornacastWebTest do
     assert html =~ ~s(<a class="create-menu-item" href="/repos/import">)
     assert html =~ ~s(<a class="create-menu-item" href="/organizations/new">)
     assert html =~ ~s(<a class="create-menu-item" href="/organizations/import">)
+
+    icons = html |> LazyHTML.from_document() |> LazyHTML.query(".appbar svg[aria-hidden=true]")
+
+    assert LazyHTML.attribute(icons, "data-icon") ==
+             ~w(ui:caret-down ui:add ui:caret-down ui:git-repository ui:import ui:organization ui:import ui:caret-down)
+
     refute html =~ ~s(<details class="theme-menu">)
     refute html =~ "data-theme-choice"
     assert html =~ ~s(data-theme-preference="auto")

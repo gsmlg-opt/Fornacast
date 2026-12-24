@@ -47,13 +47,13 @@ defmodule FornacastComponent.RepositoryLayout do
       description={@header.description}
       class="repository-identity"
     >
-      <:meta icon="source-branch">
+      <:meta icon="ui:git-branch">
         Default branch: {@header.configured_ref}
       </:meta>
-      <:meta :if={@header.short_oid} icon="source-commit">
+      <:meta :if={@header.short_oid} icon="ui:git-commit">
         <code class="repository-inline-hash">{@header.short_oid}</code>
       </:meta>
-      <:meta :if={@header.last_pushed_at} icon="clock-outline">
+      <:meta :if={@header.last_pushed_at} icon="ui:clock">
         Last pushed: {@header.last_pushed_at}
       </:meta>
     </.fc_git_repository_header>
