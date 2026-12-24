@@ -255,36 +255,14 @@ defmodule GitCore.Remote.Process do
   end
 
   defp stop_target(target, wait_ms) do
-    _result = :exec.kill(target, :sigstop)
-    _result = :exec.stop(target)
-    deadline = System.monotonic_time(:millisecond) + wait_ms
-    wait_for_exit(target, deadline)
-  catch
-    :exit, _reason -> :ok
-  end
-
-  defp wait_for_exit(target, deadline) do
-    os_pid = if is_pid(target), do: safe_ospid(target), else: target
-
-    cond do
-      not is_integer(os_pid) or os_pid not in safe_which_children() ->
-        :ok
-
-      System.monotonic_time(:millisecond) >= deadline ->
-        _result = :exec.kill(target, :sigkill)
-        :ok
-
-      true ->
-        receive do
-        after
-          20 -> wait_for_exit(target, deadline)
-        end
+    # Let erlexec deliver SIGTERM and monitor exit. A stopped group leader
+    # cannot handle SIGTERM, and a dead proxy cannot answer ospid/1.
+    case :exec.stop_and_wait(target, wait_ms) do
+      {:error, :timeout} -> :exec.kill(target, :sigkill)
+      _status -> :ok
     end
-  end
-
-  defp safe_ospid(pid) do
-    :exec.ospid(pid)
   catch
-    :exit, _reason -> nil
+    :exit, {:timeout, _call} -> :exec.kill(target, :sigkill)
+    :exit, _reason -> :ok
   end
 end

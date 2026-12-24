@@ -1253,6 +1253,25 @@ defmodule GitCore.RemoteTest do
     refute Elixir.Process.alive?(caller)
   end
 
+  test "terminating an exited remote child does not wait for a PID lookup" do
+    shell = System.find_executable("sh") || flunk("sh executable is required")
+
+    assert {:ok, handle} =
+             GitCore.Remote.Process.start([shell, "-c", "exit 0"],
+               env: [],
+               kill_wait_ms: 100,
+               kill_escalation_ms: 1_000
+             )
+
+    pid = handle.pid
+    monitor = Process.monitor(pid)
+    assert_receive {:DOWN, ^monitor, :process, ^pid, reason}, 2_000
+    assert reason in [:normal, :noproc]
+
+    cleanup = Task.async(fn -> GitCore.Remote.Process.terminate(handle) end)
+    assert :ok = Task.await(cleanup, 1_000)
+  end
+
   @tag :tmp_dir
   test "credential reaper removes only canonical orphans and preserves live groups", %{
     tmp_dir: tmp_dir

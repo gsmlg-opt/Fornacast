@@ -27,7 +27,7 @@ defmodule GitCore.MixProject do
   defp deps do
     [
       # Link exec-port against the libc used by the build host and release runtime.
-      {:erlexec, "~> 2.6", system_env: [{"REBUILD_ERLEXEC", "1"}]},
+      {:erlexec, "~> 2.7", system_env: [{"REBUILD_ERLEXEC", "1"}]},
       {:rustler, "~> 0.38"}
     ]
   end
