@@ -42,13 +42,15 @@ defmodule FornacastWeb.MixProject do
       {:phoenix_session_process, "~> 1.0"},
       {:duskmoon_phoenix, "~> 2.6"},
       {:duskmoon_bundler_runtime, "~> 10.1"},
+      # TODO(upstream): duskmoon-dev/duskmoon-bundler#61 — verify OXC retries refresh expired download URLs.
       {:duskmoon_bundler, "~> 10.1", runtime: Mix.env() == :dev},
       {:phoenix_ecto, "~> 4.7"},
       {:phoenix_html, "~> 4.4"},
       {:gaoxy_http, "~> 0.16"},
       {:websock_adapter, "~> 0.16", hex: :gaoxy_websock_adapter, override: true},
       {:formata, "~> 0.4"},
-      {:mdex, "~> 0.15"}
+      {:mdex, "~> 0.16"},
+      {:mdex_native, "~> 0.5"}
     ]
   end
 end

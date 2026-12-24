@@ -33,10 +33,10 @@ defmodule ForgeGitHub.MixProject do
       {:git_lfs, in_umbrella: true},
       {:git_core, in_umbrella: true},
       {:ecto, "~> 3.15"},
-      {:mint, "~> 1.11"},
-      {:plug, "~> 1.20"},
+      {:mint, "~> 1.12"},
+      {:plug, "~> 1.21"},
       {:req, "~> 0.7"},
-      {:telemetry, "~> 1.0"}
+      {:telemetry, "~> 1.4"}
     ]
   end
 end

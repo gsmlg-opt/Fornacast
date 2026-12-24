@@ -20,6 +20,7 @@ defmodule ForgeReleases.ReleaseModeRecoveryProbe do
     {:ok, _started} = Application.ensure_all_started(:ex_storage_service, storage_mode)
     :ok = Application.start(:forge_blobs, blob_mode)
     {:ok, _} = Application.ensure_all_started(:mdex)
+    {:ok, _} = Application.ensure_all_started(:mdex_native)
     :ok = Application.start(:forge_releases, host_mode)
 
     assert!(Process.whereis(Fornacast.Repo) == nil, :database_started)

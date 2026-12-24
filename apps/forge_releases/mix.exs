@@ -30,7 +30,8 @@ defmodule ForgeReleases.MixProject do
       {:forge_repos, in_umbrella: true},
       {:git_core, in_umbrella: true},
       {:ecto, "~> 3.15"},
-      {:mdex, "~> 0.15"}
+      {:mdex, "~> 0.16"},
+      {:mdex_native, "~> 0.5"}
     ]
   end
 end
