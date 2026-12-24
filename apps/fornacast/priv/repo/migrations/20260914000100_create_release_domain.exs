@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreateReleaseDomain do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3]
+
   @author_check "(author_user_id is not null) <> (author_github_identity_id is not null)"
   @publication_check "(draft = true and published_at is null) or (draft = false and published_at is not null)"
 
@@ -14,13 +16,13 @@ defmodule Fornacast.Repo.Migrations.CreateReleaseDomain do
       add(:prerelease, :boolean, null: false, default: false)
       add(:target_commitish, :string, null: false)
 
-      add(:published_at, :utc_datetime,
+      add_with_check(:published_at, :utc_datetime,
         check: [name: "releases_publication_state_check", expr: @publication_check]
       )
 
       add(:deleted_at, :utc_datetime)
 
-      add(:author_user_id, references(:users, on_delete: :restrict),
+      add_with_check(:author_user_id, references(:users, on_delete: :restrict),
         check: [name: "releases_author_identity_check", expr: @author_check]
       )
 

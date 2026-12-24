@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreateGitHubCredentials do
   use Ecto.Migration
 
+  import Ecto.Adapters.Turso.Migration, only: [add_with_check: 3]
+
   def change do
     if turso?(), do: create_turso_table(), else: create_postgres_table()
 
@@ -24,7 +26,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubCredentials do
       add(:tag, :binary, null: false)
       add(:key_id, :string, null: false)
 
-      add(:status, :string,
+      add_with_check(:status, :string,
         null: false,
         default: "valid",
         check: [

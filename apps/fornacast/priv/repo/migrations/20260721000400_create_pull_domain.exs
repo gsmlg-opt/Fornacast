@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreatePullDomain do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3]
+
   def change do
     create table(:pull_requests) do
       add(:issue_id, references(:issues, on_delete: :delete_all), null: false)
@@ -32,7 +34,7 @@ defmodule Fornacast.Repo.Migrations.CreatePullDomain do
       add(:expected_head_oid, :string, null: false)
       add(:merge_oid, :string)
 
-      add(:state, :string,
+      add_with_check(:state, :string,
         null: false,
         check: [
           name: "pull_merge_operations_state_check",

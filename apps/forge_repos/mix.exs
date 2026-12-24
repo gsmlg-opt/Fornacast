@@ -29,7 +29,7 @@ defmodule ForgeRepos.MixProject do
       {:fornacast, in_umbrella: true},
       {:forge_accounts, in_umbrella: true},
       {:git_core, in_umbrella: true},
-      {:ecto, "~> 3.14"}
+      {:ecto, "~> 3.15"}
     ]
   end
 end

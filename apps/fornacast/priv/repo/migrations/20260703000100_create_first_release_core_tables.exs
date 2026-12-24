@@ -1,19 +1,21 @@
 defmodule Fornacast.Repo.Migrations.CreateFirstReleaseCoreTables do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3]
+
   def change do
     create table(:users) do
       add(:username, :string, null: false)
       add(:email, :string, null: false)
       add(:password_hash, :string, null: false)
 
-      add(:role, :string,
+      add_with_check(:role, :string,
         null: false,
         default: "user",
         check: [name: "users_role_check", expr: "role in ('admin', 'user')"]
       )
 
-      add(:state, :string,
+      add_with_check(:state, :string,
         null: false,
         default: "active",
         check: [name: "users_state_check", expr: "state in ('active', 'disabled')"]
@@ -47,7 +49,7 @@ defmodule Fornacast.Repo.Migrations.CreateFirstReleaseCoreTables do
       add(:name, :string, null: false)
       add(:description, :text)
 
-      add(:visibility, :string,
+      add_with_check(:visibility, :string,
         null: false,
         default: "private",
         check: [
@@ -78,7 +80,7 @@ defmodule Fornacast.Repo.Migrations.CreateFirstReleaseCoreTables do
       add(:repository_id, references(:repositories, on_delete: :delete_all), null: false)
       add(:user_id, references(:users, on_delete: :delete_all), null: false)
 
-      add(:role, :string,
+      add_with_check(:role, :string,
         null: false,
         check: [
           name: "repository_collaborators_role_check",

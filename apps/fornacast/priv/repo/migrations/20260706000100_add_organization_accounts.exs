@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.AddOrganizationAccounts do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3]
+
   def change do
     alter table(:users) do
       add(:kind, :string, null: false, default: "user")
@@ -14,7 +16,7 @@ defmodule Fornacast.Repo.Migrations.AddOrganizationAccounts do
       add(:organization_id, references(:users, on_delete: :delete_all), null: false)
       add(:user_id, references(:users, on_delete: :delete_all), null: false)
 
-      add(:role, :string,
+      add_with_check(:role, :string,
         null: false,
         check: [
           name: "organization_members_role_check",

@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3, column_options: 3]
+
   @disable_ddl_transaction true
 
   @kind_check "kind in ('remote_quarantine', 'unpublished_shadow', 'replacement_tombstone')"
@@ -64,7 +66,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
 
   defp create_cleanup_table do
     create table(:github_import_repository_cleanups) do
-      add(
+      add_with_check(
         :repository_id,
         references(:repositories, on_delete: :restrict),
         column_options(
@@ -82,13 +84,13 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
 
       add(:source_lock_version, :bigint, null: false)
 
-      add(
+      add_with_check(
         :kind,
         :string,
         column_options([null: false], :github_import_cleanups_kind_check, @kind_check)
       )
 
-      add(
+      add_with_check(
         :state,
         :string,
         column_options(
@@ -98,7 +100,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
         )
       )
 
-      add(
+      add_with_check(
         :operation_id,
         :string,
         column_options(
@@ -109,7 +111,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
       )
 
       # TODO(upstream): gsmlg-dev/concord#90
-      add(
+      add_with_check(
         :evidence,
         :map,
         column_options(
@@ -121,13 +123,13 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
 
       add(:eligible_at, :utc_datetime, null: false)
 
-      add(
+      add_with_check(
         :next_attempt_at,
         :utc_datetime,
         column_options([], :github_import_cleanups_lifecycle_check, lifecycle_check())
       )
 
-      add(
+      add_with_check(
         :attempt_count,
         :integer,
         column_options(
@@ -140,7 +142,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
       add(:last_error, :string)
       add(:effect_started_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :effect_finished_at,
         :utc_datetime,
         column_options([], :github_import_cleanups_effect_order_check, @effect_order_check)
@@ -148,7 +150,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
 
       add(:completed_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :lease_owner,
         :string,
         column_options([], :github_import_cleanups_lease_pair_check, @lease_pair_check)
@@ -156,7 +158,7 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
 
       add(:lease_expires_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :lock_version,
         :integer,
         column_options(
@@ -1146,12 +1148,6 @@ defmodule Fornacast.Repo.Migrations.AddImportCleanupRecovery do
       "CREATE INDEX pull_merge_operations_pull_request_id_state_index ON pull_merge_operations (pull_request_id, state)",
       "CREATE INDEX pull_merge_operations_lease_expires_at_index ON pull_merge_operations (lease_expires_at)"
     ]
-  end
-
-  defp column_options(options, name, expression) do
-    if turso?(),
-      do: Keyword.put(options, :check, name: to_string(name), expr: expression),
-      else: options
   end
 
   defp postgres_check(table, name, expression) do

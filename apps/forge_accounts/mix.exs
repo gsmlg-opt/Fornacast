@@ -27,7 +27,7 @@ defmodule ForgeAccounts.MixProject do
   defp deps do
     [
       {:fornacast, in_umbrella: true},
-      {:ecto, "~> 3.14"},
+      {:ecto, "~> 3.15"},
       {:bcrypt_elixir, "~> 4.0"}
     ]
   end

@@ -1,10 +1,12 @@
 defmodule Fornacast.Repo.Migrations.AddGitHubCredentialVerificationVersion do
   use Ecto.Migration
 
+  import Ecto.Adapters.Turso.Migration, only: [add_with_check: 3]
+
   def up do
     if turso?() do
       alter table(:github_credentials) do
-        add(:verification_version, :integer,
+        add_with_check(:verification_version, :integer,
           null: false,
           default: 1,
           check: [

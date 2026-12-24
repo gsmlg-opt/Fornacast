@@ -1,12 +1,14 @@
 defmodule Fornacast.Repo.Migrations.AddRepositoryWriteVersion do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3, column_options: 3]
+
   @repository_check "write_version >= 0"
   @replacement_check "replacement_write_version is null or replacement_write_version >= 0"
 
   def up do
     alter table(:repositories) do
-      add(
+      add_with_check(
         :write_version,
         :bigint,
         column_options(
@@ -18,7 +20,7 @@ defmodule Fornacast.Repo.Migrations.AddRepositoryWriteVersion do
     end
 
     alter table(:github_import_repository_items) do
-      add(
+      add_with_check(
         :replacement_write_version,
         :bigint,
         column_options(
@@ -64,12 +66,6 @@ defmodule Fornacast.Repo.Migrations.AddRepositoryWriteVersion do
     alter table(:repositories) do
       remove(:write_version)
     end
-  end
-
-  defp column_options(options, name, expression) do
-    if turso?(),
-      do: Keyword.put(options, :check, name: to_string(name), expr: expression),
-      else: options
   end
 
   defp create_postgres_check(table, name, expression) do

@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3, column_options: 3]
+
   @run_states ~w(discovering awaiting_resolution ready running awaiting_credential cancel_requested completed completed_with_warnings canceled failed)
   @item_states ~w(queued awaiting_resolution staging_git git_staged staging_metadata ready_to_publish publishing published completed awaiting_credential cancel_requested skipped canceled failed)
 
@@ -33,7 +35,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:predecessor_run_id, references(:github_import_runs, on_delete: :nilify_all))
 
-      add(
+      add_with_check(
         :source_kind,
         :string,
         column_options(
@@ -45,7 +47,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:github_identity_id, references(:github_identities, on_delete: :restrict), null: false)
 
-      add(
+      add_with_check(
         :credential_source,
         :string,
         column_options(
@@ -57,7 +59,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:github_credential_id, references(:github_credentials, on_delete: :nilify_all))
 
-      add(
+      add_with_check(
         :source_owner_github_id,
         :bigint,
         column_options(
@@ -69,7 +71,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:source_owner_login, :string, null: false)
 
-      add(
+      add_with_check(
         :source_repository_github_id,
         :bigint,
         column_options(
@@ -81,7 +83,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:source_repository_full_name, :string)
 
-      add(
+      add_with_check(
         :destination_organization_action,
         :string,
         column_options(
@@ -94,7 +96,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:destination_organization_slug, :string)
       add(:destination_organization_id, references(:users, on_delete: :restrict))
 
-      add(
+      add_with_check(
         :state,
         :string,
         column_options(
@@ -104,7 +106,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :resume_state,
         :string,
         column_options(
@@ -114,7 +116,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :wait_reason,
         :string,
         column_options(
@@ -127,7 +129,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:next_attempt_at, :utc_datetime)
       add(:cancellation_requested_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :terminal_at,
         :utc_datetime,
         column_options([], :github_import_runs_terminal_at_check, run_terminal_at_check())
@@ -144,7 +146,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
             :warning_count,
             :failure_count
           ] do
-        add(
+        add_with_check(
           field,
           :integer,
           column_options(
@@ -157,7 +159,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:request_metadata, :map, null: false, default: %{})
 
-      add(
+      add_with_check(
         :credential_ciphertext,
         :binary,
         column_options(
@@ -167,7 +169,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :credential_nonce,
         :binary,
         column_options(
@@ -180,7 +182,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:credential_tag, :binary)
       add(:credential_key_id, :string)
 
-      add(
+      add_with_check(
         :lease_owner,
         :string,
         column_options([], :github_import_runs_terminal_lease_check, run_terminal_lease_check())
@@ -188,7 +190,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:lease_expires_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :lock_version,
         :integer,
         column_options(
@@ -314,7 +316,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         references(:github_import_repository_items, on_delete: :nilify_all)
       )
 
-      add(
+      add_with_check(
         :github_repository_id,
         :bigint,
         column_options(
@@ -332,7 +334,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:destination_owner_id, references(:users, on_delete: :restrict))
       add(:destination_slug, :string)
 
-      add(
+      add_with_check(
         :destination_visibility,
         :string,
         column_options(
@@ -342,7 +344,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :conflict_action,
         :string,
         column_options(
@@ -361,7 +363,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:hidden_repository_id, references(:repositories, on_delete: :restrict))
       add(:staged_storage_path, :string)
 
-      add(
+      add_with_check(
         :state,
         :string,
         column_options(
@@ -371,7 +373,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :resume_state,
         :string,
         column_options(
@@ -381,7 +383,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :wait_reason,
         :string,
         column_options(
@@ -393,7 +395,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:next_attempt_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :lease_owner,
         :string,
         column_options(
@@ -405,7 +407,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:lease_expires_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :lock_version,
         :integer,
         column_options(
@@ -415,7 +417,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :attempt_count,
         :integer,
         column_options(
@@ -432,7 +434,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:publication_evidence, :map, null: false, default: %{})
 
       for field <- [:imported_count, :skipped_count, :warning_count, :failure_count] do
-        add(
+        add_with_check(
           field,
           :integer,
           column_options(
@@ -446,7 +448,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:cleanup_state, :string)
       add(:cleanup_eligible_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :cleanup_attempt_count,
         :integer,
         column_options(
@@ -560,7 +562,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         null: false
       )
 
-      add(
+      add_with_check(
         :attempt_number,
         :integer,
         column_options(
@@ -570,7 +572,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :state,
         :string,
         column_options(
@@ -583,7 +585,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:decision, :map, null: false, default: %{})
       add(:started_at, :utc_datetime, null: false)
 
-      add(
+      add_with_check(
         :terminal_at,
         :utc_datetime,
         column_options(
@@ -632,7 +634,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:hidden_repository_id, references(:repositories, on_delete: :restrict), null: false)
 
-      add(
+      add_with_check(
         :github_repository_id,
         :bigint,
         column_options(
@@ -644,7 +646,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:object_kind, :string, null: false)
 
-      add(
+      add_with_check(
         :github_object_id,
         :bigint,
         column_options(
@@ -696,7 +698,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:etag, :string)
       add(:observed_at, :utc_datetime)
 
-      add(
+      add_with_check(
         :item_count,
         :integer,
         column_options(
@@ -741,7 +743,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:idempotency_key, :string, null: false)
 
-      add(
+      add_with_check(
         :scope,
         :string,
         column_options(
@@ -753,7 +755,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
 
       add(:object_kind, :string)
 
-      add(
+      add_with_check(
         :source_object_id,
         :bigint,
         column_options(
@@ -763,7 +765,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
         )
       )
 
-      add(
+      add_with_check(
         :outcome,
         :string,
         column_options(
@@ -777,7 +779,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
       add(:summary, :text, null: false)
       add(:metadata, :map, null: false, default: %{})
 
-      add(
+      add_with_check(
         :source_count,
         :integer,
         column_options(
@@ -821,12 +823,6 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubImportDomain do
     )
 
     create(index(:github_import_report_entries, [:repository_item_id]))
-  end
-
-  defp column_options(options, name, expression) do
-    if turso?(),
-      do: Keyword.put(options, :check, name: to_string(name), expr: expression),
-      else: options
   end
 
   defp postgres_check(table, name, expression) do

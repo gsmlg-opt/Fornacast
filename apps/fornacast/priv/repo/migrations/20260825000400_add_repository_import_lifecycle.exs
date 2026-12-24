@@ -1,12 +1,14 @@
 defmodule Fornacast.Repo.Migrations.AddRepositoryImportLifecycle do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3, column_options: 3]
+
   @lifecycle_check "lifecycle in ('importing', 'ready', 'tombstoned')"
   @generation_check "generation > 0"
 
   def up do
     alter table(:repositories) do
-      add(
+      add_with_check(
         :lifecycle,
         :string,
         column_options(
@@ -16,7 +18,7 @@ defmodule Fornacast.Repo.Migrations.AddRepositoryImportLifecycle do
         )
       )
 
-      add(
+      add_with_check(
         :generation,
         :integer,
         column_options(
@@ -68,12 +70,6 @@ defmodule Fornacast.Repo.Migrations.AddRepositoryImportLifecycle do
       remove(:generation)
       remove(:lifecycle)
     end
-  end
-
-  defp column_options(options, name, expression) do
-    if turso?(),
-      do: Keyword.put(options, :check, name: to_string(name), expr: expression),
-      else: options
   end
 
   defp create_postgres_check(table, name, expression) do

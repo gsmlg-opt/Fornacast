@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreateGitHubIdentities do
   use Ecto.Migration
 
+  import Ecto.Adapters.Turso.Migration, only: [add_with_check: 3]
+
   def change do
     if turso?(), do: create_turso_table(), else: create_postgres_table()
 
@@ -23,19 +25,19 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubIdentities do
 
   defp create_turso_table do
     create table(:github_identities) do
-      add(:kind, :string,
+      add_with_check(:kind, :string,
         null: false,
         check: [name: "github_identities_kind_check", expr: "kind in ('user', 'deleted')"]
       )
 
-      add(:github_user_id, :bigint,
+      add_with_check(:github_user_id, :bigint,
         check: [
           name: "github_identities_user_id_required_check",
           expr: "kind != 'user' or github_user_id is not null"
         ]
       )
 
-      add(:login, :string,
+      add_with_check(:login, :string,
         null: false,
         check: [
           name: "github_identities_deleted_sentinel_check",
@@ -55,11 +57,7 @@ defmodule Fornacast.Repo.Migrations.CreateGitHubIdentities do
 
   defp create_postgres_table do
     create table(:github_identities) do
-      add(:kind, :string,
-        null: false,
-        check: [name: "github_identities_kind_check", expr: "kind in ('user', 'deleted')"]
-      )
-
+      add(:kind, :string, null: false)
       add(:github_user_id, :bigint)
       add(:login, :string, null: false)
       add(:avatar_url, :text)

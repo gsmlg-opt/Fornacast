@@ -32,7 +32,7 @@ defmodule ForgeImports.MixProject do
       {:forge_repos, in_umbrella: true},
       {:git_core, in_umbrella: true},
       {:git_lfs, in_umbrella: true},
-      {:ecto, "~> 3.14"},
+      {:ecto, "~> 3.15"},
       {:styx, "~> 0.2"},
       {:req, "~> 0.7"}
     ]

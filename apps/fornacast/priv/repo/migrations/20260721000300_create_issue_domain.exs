@@ -1,6 +1,8 @@
 defmodule Fornacast.Repo.Migrations.CreateIssueDomain do
   use Ecto.Migration
 
+  import Fornacast.Repo.Migration, only: [add_with_check: 3]
+
   def change do
     create table(:repository_number_sequences, primary_key: false) do
       add(:repository_id, references(:repositories, on_delete: :delete_all),
@@ -8,7 +10,7 @@ defmodule Fornacast.Repo.Migrations.CreateIssueDomain do
         primary_key: true
       )
 
-      add(:next_number, :bigint,
+      add_with_check(:next_number, :bigint,
         null: false,
         default: 1,
         check: [name: "number_sequence_positive", expr: "next_number > 0"]
@@ -27,7 +29,7 @@ defmodule Fornacast.Repo.Migrations.CreateIssueDomain do
       add(:repository_id, references(:repositories, on_delete: :delete_all), null: false)
       add(:number, :bigint, null: false)
 
-      add(:kind, :string,
+      add_with_check(:kind, :string,
         null: false,
         check: [name: "issues_kind_check", expr: "kind in ('issue', 'pull_request')"]
       )
@@ -35,13 +37,13 @@ defmodule Fornacast.Repo.Migrations.CreateIssueDomain do
       add(:title, :string, null: false)
       add(:body, :text)
 
-      add(:state, :string,
+      add_with_check(:state, :string,
         null: false,
         default: "open",
         check: [name: "issues_state_check", expr: "state in ('open', 'closed')"]
       )
 
-      add(:state_reason, :string,
+      add_with_check(:state_reason, :string,
         check: [
           name: "issues_state_reason_check",
           expr: "state_reason is null or state_reason in ('completed', 'not_planned', 'reopened')"

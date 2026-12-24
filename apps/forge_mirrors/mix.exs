@@ -28,7 +28,7 @@ defmodule ForgeMirrors.MixProject do
       {:fornacast, in_umbrella: true},
       {:forge_accounts, in_umbrella: true},
       {:forge_repos, in_umbrella: true},
-      {:ecto, "~> 3.14"}
+      {:ecto, "~> 3.15"}
     ]
   end
 

@@ -29,7 +29,7 @@ defmodule ForgeReleases.MixProject do
       {:forge_blobs, in_umbrella: true},
       {:forge_repos, in_umbrella: true},
       {:git_core, in_umbrella: true},
-      {:ecto, "~> 3.14"},
+      {:ecto, "~> 3.15"},
       {:mdex, "~> 0.15"}
     ]
   end
