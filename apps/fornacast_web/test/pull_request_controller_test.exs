@@ -358,6 +358,12 @@ defmodule FornacastWeb.PullRequestControllerTest do
     %{alice: alice, bob: bob, public: public, private: private}
   end
 
+  test "conversation accepts the next page and rejects invalid page numbers" do
+    assert (request_conn() |> get("/alice/public-repo/pulls/7?page=2")).status == 200
+    assert [{:pull, [_repository, _owner, nil, 7, [comment_page: 2]]}] = TestPage.calls()
+    assert (request_conn() |> get("/alice/public-repo/pulls/7?page=0")).status == 404
+  end
+
   test "anonymous readers list public pulls with allowlisted filters and pagination" do
     query =
       URI.encode_query(%{

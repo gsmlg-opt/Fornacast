@@ -43,6 +43,36 @@ defmodule FornacastAPI.Serializers.GitData do
     }
   end
 
+  def render(:commit_summary, %GitCore.Commit{} = commit, opts) do
+    render(
+      :commit_summary,
+      %{
+        oid: commit.oid,
+        tree_oid: commit.tree_oid,
+        message: commit.message,
+        author: %{
+          name: commit.author_name,
+          email: commit.author_email,
+          seconds: commit.author_time
+        },
+        committer: %{
+          name: commit.committer_name,
+          email: commit.committer_email,
+          seconds: commit.committer_time
+        },
+        parents: commit.parents
+      },
+      opts
+    )
+  end
+
+  def render(:pull_file, change, opts) do
+    oid = Keyword.fetch!(opts, if(change.status == :deleted, do: :base, else: :head))
+    rendered = file(change, oid, opts)
+
+    if change.status == :deleted, do: %{rendered | status: "removed"}, else: rendered
+  end
+
   def render(resource, commit, opts) when resource in [:commit_summary, :commit_detail] do
     value = %{
       sha: commit.oid,

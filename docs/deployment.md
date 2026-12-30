@@ -77,8 +77,12 @@ The command applies all pending migrations and exits without starting the
 supervision tree. It does not accept additional arguments.
 
 Complete `/setup` from the local host or through an SSH tunnel before opening
-public port `4000`. Publish only nginx on `4000` and SSH on `2222`; ports `4890`
-and `4891` are internal.
+public port `4000`. Publish only nginx on `4000` and SSH on `2222` by default.
+Ports `4890` and `4891` are internal. To choose another SSH port, set
+`FORNACAST_SSH_PORT` in `.env` to an available unprivileged port such as
+`22222`. The app listens on that port and uses it in clone URLs. Compose maps
+the same port on the host. After changing it, recreate the app, restart nginx
+and check `git ls-remote` against the updated SSH clone URL.
 
 ## GitHub Device Flow connections
 

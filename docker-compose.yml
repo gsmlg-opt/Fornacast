@@ -47,9 +47,9 @@ services:
     expose:
       - "4890"
       - "4891"
-      - "2222"
+      - "${FORNACAST_SSH_PORT:-2222}"
     ports:
-      - "2222:2222"
+      - "${FORNACAST_SSH_PORT:-2222}:${FORNACAST_SSH_PORT:-2222}"
     volumes:
       - fornacast-data:/data
     networks:

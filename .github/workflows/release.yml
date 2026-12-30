@@ -19,6 +19,7 @@ permissions:
 concurrency:
   group: release-${{ github.repository }}
   cancel-in-progress: false
+  queue: max
 
 env:
   ELIXIR_VERSION: 1.20.1
@@ -36,7 +37,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.git_ref }}
+          # Pin same-branch dispatches even while earlier releases are queued.
+          ref: ${{ github.ref == format('refs/heads/{0}', inputs.git_ref) && github.sha || inputs.git_ref }}
           fetch-depth: 0
 
       - name: Resolve release version
@@ -171,7 +173,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           GIT_REF: ${{ steps.version.outputs.git_ref }}
         run: |
-          git push origin "HEAD:refs/heads/${GIT_REF}"
+          # Already-versioned releases need only their tag. Never rewind a moving branch.
+          if [[ "$(git rev-parse HEAD)" != "$FORNACAST_BUILD_GIT_COMMIT" ]]; then
+            git push origin "HEAD:refs/heads/${GIT_REF}"
+          else
+            git merge-base --is-ancestor HEAD "refs/remotes/origin/${GIT_REF}"
+          fi
           git push origin "v${VERSION}"
 
       - name: Build and publish Docker image

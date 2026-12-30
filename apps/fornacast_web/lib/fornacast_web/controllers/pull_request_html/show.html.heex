@@ -92,6 +92,7 @@
             class="grid gap-3"
           >
             <input type="hidden" name="_csrf_token" value={csrf_token()} />
+            <input type="hidden" name="page" value={@result.content.comments.page} />
             <input type="hidden" name="_method" value="patch" />
             <.dm_alert
               :for={
@@ -139,12 +140,24 @@
             method="post"
           >
             <input type="hidden" name="_csrf_token" value={csrf_token()} />
+            <input type="hidden" name="page" value={@result.content.comments.page} />
             <input type="hidden" name="_method" value="delete" />
             <.dm_btn type="submit" variant="error" size="sm">Delete comment</.dm_btn>
           </form>
         </div>
       </li>
     </ol>
+
+    <.fc_server_pagination
+      page={@result.content.comments.page}
+      total_pages={total_pages(@result.content.comments)}
+      page_url={
+        RepositoryPaths.page_href(
+          RepositoryPaths.pull_path(@result.chrome, @result.content.pull.issue.number),
+          "{page}"
+        )
+      }
+    />
 
     <form
       :if={Map.get(@result.content.pull.capabilities, :can_comment, false)}
@@ -155,6 +168,7 @@
       class="grid gap-3 rounded-lg bg-surface-container p-4 text-on-surface"
     >
       <input type="hidden" name="_csrf_token" value={csrf_token()} />
+      <input type="hidden" name="page" value={@result.content.comments.page} />
       <.dm_alert
         :for={error <- resource_errors(comment_errors(@result.content, :create), "IssueComment")}
         variant="error"

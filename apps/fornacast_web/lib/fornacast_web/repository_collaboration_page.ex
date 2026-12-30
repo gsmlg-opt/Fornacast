@@ -61,7 +61,7 @@ defmodule FornacastWeb.RepositoryCollaborationPage do
     with {:ok, issue} <- issues.get(viewer, owner.username, repository.slug, number),
          {:ok, comments} <-
            issues.list_comments(viewer, owner.username, repository.slug, number, %{
-             page: 1,
+             page: Keyword.get(opts, :comment_page, 1),
              per_page: 100
            }) do
       compose(repository, owner, viewer, :issue, %{issue: issue, comments: comments}, opts)
@@ -87,7 +87,7 @@ defmodule FornacastWeb.RepositoryCollaborationPage do
     with {:ok, pull} <- pulls.get_pull_request(repository, number, viewer),
          {:ok, comments} <-
            issues.list_comments(viewer, owner.username, repository.slug, number, %{
-             page: 1,
+             page: Keyword.get(opts, :comment_page, 1),
              per_page: 100
            }) do
       compose(repository, owner, viewer, :pull, %{pull: pull, comments: comments}, opts)

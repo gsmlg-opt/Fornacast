@@ -94,7 +94,10 @@ defmodule ForgeImports.PatSyncWorker do
         with true <-
                job.state != "failed" and run.actor_user_id == job.owner_user_id and
                  run.github_identity_id == job.github_identity_id and
-                 run.source_owner_login == job.github_organization and
+                 ForgeImports.PatSyncProgress.same_login?(
+                   run.source_owner_login,
+                   job.github_organization
+                 ) and
                  run.destination_organization_id == job.organization_id,
              {:ok, _owner, _config} <- context(job) do
           :ok
@@ -229,13 +232,14 @@ defmodule ForgeImports.PatSyncWorker do
 
   defp prepare(job, owner, run) do
     items = items(run.id)
+    reserved = ForgeImports.PatSyncRecovery.reserved_ids(job)
 
     with {:ok, restored} <-
            ForgeImports.PatSyncProgress.restore_ancestor_imports(job, run, job.progress, items) do
       progress =
         Enum.reduce(items, restored, fn item, rows ->
           id = to_string(item.id)
-          Map.put(rows, id, Map.get(rows, id) || plan(job, item))
+          Map.put(rows, id, Map.get(rows, id) || plan(job, item, reserved))
         end)
 
       decisions =
@@ -270,7 +274,7 @@ defmodule ForgeImports.PatSyncWorker do
     end
   end
 
-  defp plan(job, item) do
+  defp plan(job, item, reserved) do
     row = %{
       "github_repository_id" => item.github_repository_id,
       "source_full_name" => item.source_full_name,
@@ -285,15 +289,25 @@ defmodule ForgeImports.PatSyncWorker do
           "generation" => repository.generation
         })
 
-      nil when item.state == :queued and is_nil(item.wait_reason) ->
-        Map.put(row, "mode", "import")
+      nil ->
+        cond do
+          MapSet.member?(reserved, item.github_repository_id) ->
+            Map.merge(row, %{
+              "mode" => "conflict",
+              "status" => "failed",
+              "error" => "recovery_pending"
+            })
 
-      _ ->
-        Map.merge(row, %{
-          "mode" => "conflict",
-          "status" => "failed",
-          "error" => "repository_conflict"
-        })
+          item.state == :queued and is_nil(item.wait_reason) ->
+            Map.put(row, "mode", "import")
+
+          true ->
+            Map.merge(row, %{
+              "mode" => "conflict",
+              "status" => "failed",
+              "error" => "repository_conflict"
+            })
+        end
     end
   end
 

@@ -18,7 +18,42 @@ defmodule FornacastAPI.PullControllerTest do
     :ok
   end
 
-  test "all six pull routes are wired for default and explicit versions" do
+  test "commit and file links and statistics describe a nonempty comparison in both versions" do
+    alice = user("alice")
+    repository = repository(alice, "nonempty")
+    create_branch!(repository, "main")
+    create_branch!(repository, "intermediate", "main")
+    create_branch!(repository, "feature/api", "intermediate")
+    pull = pull(repository, alice, 8)
+    path = "/api/v3/repos/alice/nonempty/pulls"
+
+    for version <- @versions do
+      shown = api_conn(nil, version) |> get(path <> "/8") |> json_response(200)
+      [listed] = api_conn(nil, version) |> get(path) |> json_response(200)
+
+      for item <- [shown, listed] do
+        assert item["commits"] == 2
+        assert item["changed_files"] == 1
+        assert item["additions"] == 1
+        assert item["deletions"] == 1
+      end
+
+      commits = URI.parse(shown["commits_url"]).path
+      page = api_conn(nil, version) |> get(commits <> "?per_page=1")
+      assert [commit] = json_response(page, 200)
+      assert commit["sha"] == pull.head_sha
+      assert byte_size(commit["commit"]["tree"]["sha"]) == 40
+      assert [link] = get_resp_header(page, "link")
+      assert link =~ "page=2"
+      assert [file] = api_conn(nil, version) |> get(path <> "/8/files") |> json_response(200)
+      assert file["filename"] == "file"
+      assert file["changes"] == 2
+      assert file["status"] == "modified"
+      assert 422 == (api_conn(nil, version) |> get(commits <> "?per_page=101")).status
+    end
+  end
+
+  test "primary pull routes are wired for default and explicit versions" do
     alice = user("alice")
     repository = repository(alice, "example")
     create_branch!(repository, "main")

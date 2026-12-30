@@ -10,13 +10,13 @@ Compose, CI, E2E, and releases. Concord's separate embedded Turso/VSR
 configuration store remains supported infrastructure; it is not the Ecto
 domain database.
 
-The first release target is intentionally narrow: create users and repositories, authenticate Git over SSH (and HTTP) with user credentials or SSH keys, push/clone/fetch with a normal Git client, browse repositories in the web UI, and support the documented GitHub-compatible REST workflow.
+Host repositories for users and organizations, work with a standard Git client,
+review changes and publish releases. Fornacast also supports GitHub imports,
+organization synchronization and opt-in bidirectional Git/LFS mirrors.
 
 The web UI uses DuskMoon Web 2.8. The Phoenix components (`duskmoon_phoenix` on Hex and npm), original icons (`duskmoon_icons`), Core Tailwind plugin, and alert element share the same stable release. Do not introduce DaisyUI or other CSS component libraries. [DuskMoon Web](https://github.com/duskmoon-dev/duskmoon-web)
 
 ## Current Release Scope
-
-Implemented first-release paths:
 
 - Local users with password login.
 - Organizations and collaborator-aware repository access.
@@ -169,10 +169,16 @@ Fornacast is an Elixir **umbrella** released as a single OTP release named `forn
 | `forge_accounts` | Users, organizations, passwords, SSH keys, API keys/scopes |
 | `forge_repos` | Repositories, collaborators, authorization (`Fornacast.Access`) |
 | `forge_github` | GitHub provider authentication, transport, and webhook primitives |
-| `forge_imports` | One-time GitHub repository and organization bootstrap |
+| `forge_imports` | GitHub bootstrap and saved-credential organization synchronization |
 | `forge_mirrors` | Provider-neutral organization/repository mirror policy and durable state |
+| `forge_issues` | Issues and comments |
+| `forge_pulls` | Pull requests, reviews and merges |
+| `forge_releases` | Releases, release assets and asset maintenance |
+| `forge_blobs` | LocalCAS storage shared by release assets and Git LFS |
 | `git_core` | Git read/write API via Rustler NIF (gitoxide) |
+| `git_lfs` | LFS object inventory, transfers and reachability scans |
 | `git_transport` | OTP SSH daemon (`upload-pack` / `receive-pack`) |
+| `fornacast_component` | Shared repository renderers and presentation components |
 | `fornacast_web` | Phoenix HTML UI, Git-over-HTTP, DuskMoon assets |
 | `fornacast_api` | GitHub-compatible REST (`/api/v3`), GraphQL (`/api/graphql`), discovery (`/.well-known/fornacast`) |
 
@@ -285,8 +291,11 @@ that file.
 
 The app waits for the PostgreSQL health check before booting. Its health check
 requires both internal health endpoints on `4890` and `4891`; nginx waits for
-the app health check before accepting traffic. The public ports are `4000` for
+the app health check before accepting traffic. By default the public ports are `4000` for
 HTTP and `2222` for SSH. Application ports `4890` and `4891` remain unpublished.
+Set `FORNACAST_SSH_PORT` in `.env` to change the SSH listener, published host
+port and generated clone URLs together. Recreate the app and restart nginx
+after a port change.
 
 ### Deploy a prebuilt release image
 
@@ -329,7 +338,7 @@ docker compose up -d --no-build
 ```
 
 Complete `/setup` locally or through an SSH tunnel, then open public port
-`4000`. Port `2222` is the public SSH endpoint; do not publish the internal
+`4000`. Port `2222` is the default public SSH endpoint; do not publish the internal
 application ports `4890` or `4891` directly.
 
 ### Build from source

@@ -4,17 +4,17 @@ Guidance for AI coding agents working in the Fornacast repository.
 
 ## 1. Project Overview & Intent
 
-Fornacast is a small self-hosted Git forge. First-release scope is intentionally narrow: local users, SSH key auth, bare Git storage, Git-over-SSH (and Git-over-HTTP), repository browsing in the web UI, and a GitHub-compatible REST API surface.
+Fornacast is a self-hosted Git forge. Its current scope includes Git over SSH and HTTP, Git LFS, repository browsing, issues, pull requests, releases, GitHub import and synchronization, a documented GitHub-compatible REST subset and read-only GraphQL.
 
 **Architecture**
 
 - Elixir **umbrella** monorepo under `apps/`, released as a single OTP release named `fornacast`.
-- Domain contexts (`forge_accounts`, `forge_repos`) own Ecto schemas and business rules.
+- Domain contexts (`forge_accounts`, `forge_repos`, `forge_issues`, `forge_pulls`, `forge_releases`) own Ecto schemas and business rules.
 - Shared infra (`fornacast`) owns `Fornacast.Repo`, migrations, Concord-backed config (`Fornacast.ConfigStore`), storage paths, setup, and audit.
-- `forge_imports` is a one-time bootstrap subsystem; its tables are not permanent mirror state.
+- `forge_imports` owns one-time bootstrap and saved-credential organization synchronization. Permanent mirror state lives in `forge_mirrors`.
 - `forge_github` owns GitHub provider authentication, transport, and webhook primitives.
 - `forge_mirrors` owns provider-neutral organization/repository mirror policy and durable state.
-- Domain apps will emit through `Fornacast.DomainOutbox`; they must never call `ForgeMirrors` directly.
+- Domain apps emit through `Fornacast.DomainOutbox`; they must never call `ForgeMirrors` directly.
 - `fornacast_component` owns project Git renderers and shared repository layout as a pure presentation library. Web owns typed projection/routes; the component app depends only on Phoenix/DuskMoon foundations.
 - Presentation is split: Phoenix web (`fornacast_web`) and a separate Gaoxy REST listener (`fornacast_api`).
 - Git I/O: Rust NIF over gitoxide (`git_core`) + Erlang/OTP SSH daemon (`git_transport`).
@@ -23,16 +23,16 @@ Fornacast is a small self-hosted Git forge. First-release scope is intentionally
 - App-level key/value config uses **Concord's separate embedded Turso/VSR
   configuration store**. It is not the Ecto domain database.
 
-Permanent GitHub organization mirroring is post-v0.2.2. The bootstrap importer
-remains one-time only, and GitHub wiki repositories and release asset binaries
-remain excluded from synchronization. CI, packages, LFS, mirrors, and forks
-remain outside the current release scope. Force-push and branch/tag deletion
-are rejected by write-side policy.
+One-time imports include release binaries. Explicitly enrolled permanent PAT
+mirrors synchronize branches, tags and reachable LFS objects. Wiki repositories
+and release binaries remain outside permanent mirroring. See the README for the
+separate scope of saved-credential organization sync and GitHub App acceptance.
+CI, packages and forks remain outside the current release scope. Write-side
+policy rejects force-push and branch/tag deletion.
 
-One-time imports include release asset binaries through shared ForgeBlobs LocalCAS;
-the release-binary exclusion above applies to organization mirroring. PostgreSQL
-owns asset metadata and recovery operations; never delete a shared digest directly
-when an asset is removed.
+`git_lfs` and `forge_releases` share the `forge_blobs` LocalCAS store. PostgreSQL
+owns asset metadata and recovery operations. Keep reference checks inside the
+digest lock and never delete a shared digest directly when removing an asset.
 
 ## 2. Quick Start / Local Environment
 
@@ -113,8 +113,17 @@ Fornacast/
 │   ├── fornacast/           # Shared infra: Repo, migrations, ConfigStore, Setup, Audit, Storage
 │   ├── forge_accounts/      # Users, orgs, passwords, SSH keys, API keys/scopes
 │   ├── forge_repos/         # Repositories, collaborators, Fornacast.Access authorization
+│   ├── forge_blobs/         # Shared LocalCAS storage
+│   ├── forge_github/        # GitHub integration and credentials
+│   ├── forge_imports/       # Imports and organization sync
+│   ├── forge_mirrors/       # Permanent mirror policy and durable state
+│   ├── forge_issues/        # Issues and comments
+│   ├── forge_pulls/         # Pull requests and merges
+│   ├── forge_releases/      # Releases and release assets
 │   ├── git_core/            # Git read/write API; Rustler NIF in native/fornacast_git_core/
+│   ├── git_lfs/             # LFS objects, transfers and reachability
 │   ├── git_transport/       # OTP SSH daemon, upload-pack / receive-pack
+│   ├── fornacast_component/ # Shared presentation components
 │   ├── fornacast_web/       # Phoenix HTML UI, Git-over-HTTP, assets/
 │   └── fornacast_api/       # GitHub-compatible REST (/api/v3), versioned serializers
 ├── config/                  # config.exs, runtime.exs, env-specific configs
@@ -188,7 +197,7 @@ Fornacast/
   database; these storage roles are independent.
 - Committing local DB files (`*.db*`), `_build/`, `deps/`, `node_modules/`, NIF `target/`, or secrets from `.env`.
 - Broad refactors unrelated to the task; keep diffs scoped and minimal.
-- Implementing out-of-scope forge features (LFS, packages, CI, mirrors, forks) unless explicitly requested.
+- Implementing out-of-scope forge features (packages, CI, forks) unless explicitly requested.
 - Bypassing `Fornacast.Access` / collaborator-org role checks.
 
 **DuskMoon gaps**

@@ -682,63 +682,78 @@ defmodule ForgeReleases.Assets do
   end
 
   def collect_garbage do
-    blobs =
+    keys =
       Repo.all(
-        from b in AssetBlob,
-          where: b.state in [:pending, :ready, :candidate, :deleting],
+        from b in gc_eligible(),
+          order_by: [b.updated_at, b.storage_key],
           limit: 100,
-          order_by: b.updated_at
+          select: b.storage_key
       )
 
-    Enum.each(blobs, fn blob ->
-      ForgeBlobs.with_digest_lock(blob.storage_key, fn -> collect_blob(blob.storage_key) end)
+    Enum.each(keys, fn key ->
+      ForgeBlobs.with_digest_lock(key, fn -> collect_blob(key) end)
     end)
 
     :ok
   end
 
-  defp collect_blob(key) do
-    blob = Repo.get!(AssetBlob, key)
-
-    unless referenced?(key) do
-      cond do
-        blob.state in [:pending, :ready] ->
-          Repo.update!(
-            Ecto.Changeset.change(blob,
-              state: :candidate,
-              gc_after: DateTime.add(now(), Fornacast.Config.blob_gc_grace_seconds()),
-              version: blob.version + 1
-            )
-          )
-
-        blob.state == :deleting or
-            (blob.state == :candidate and DateTime.compare(blob.gc_after, now()) != :gt) ->
-          Repo.update!(Ecto.Changeset.change(blob, state: :deleting, version: blob.version + 1))
-
-          case bounded(key, fn -> AssetStorage.delete(key) end) do
-            :ok ->
-              Repo.update_all(from(b in AssetBlob, where: b.storage_key == ^key),
-                set: [state: :absent, gc_after: nil],
-                inc: [version: 1]
-              )
-
-            _ ->
-              :ok
-          end
-
-        true ->
-          :ok
-      end
-    end
+  # Apply all exclusions before LIMIT. Otherwise a page of live assets or
+  # candidates still inside their grace period can block every later digest.
+  defp gc_eligible do
+    from b in AssetBlob,
+      as: :blob,
+      where:
+        b.state in [:pending, :ready, :deleting] or
+          (b.state == :candidate and b.gc_after <= ^now()),
+      where:
+        not exists(
+          from a in Asset,
+            where: a.storage_key == parent_as(:blob).storage_key and a.state != :deleted
+        ),
+      where:
+        not exists(
+          from o in AssetOperation,
+            where:
+              o.storage_key == parent_as(:blob).storage_key and
+                o.state not in [:completed, :failed]
+        ),
+      where:
+        not exists(
+          from l in "lfs_objects",
+            where: l.storage_key == parent_as(:blob).storage_key,
+            select: 1
+        )
   end
 
-  defp referenced?(key) do
-    Repo.exists?(from a in Asset, where: a.storage_key == ^key and a.state != :deleted) or
-      Repo.exists?(
-        from o in AssetOperation,
-          where: o.storage_key == ^key and o.state not in [:completed, :failed]
-      ) or
-      Repo.exists?(from l in "lfs_objects", where: l.storage_key == ^key)
+  defp collect_blob(key) do
+    # A concurrent upload may have adopted the digest since the first read.
+    case Repo.get(gc_eligible(), key) do
+      nil ->
+        :ok
+
+      %AssetBlob{state: state} = blob when state in [:pending, :ready] ->
+        Repo.update!(
+          Ecto.Changeset.change(blob,
+            state: :candidate,
+            gc_after: DateTime.add(now(), Fornacast.Config.blob_gc_grace_seconds()),
+            version: blob.version + 1
+          )
+        )
+
+      %AssetBlob{state: state} = blob when state in [:deleting, :candidate] ->
+        Repo.update!(Ecto.Changeset.change(blob, state: :deleting, version: blob.version + 1))
+
+        case bounded(key, fn -> AssetStorage.delete(key) end) do
+          :ok ->
+            Repo.update_all(from(b in AssetBlob, where: b.storage_key == ^key),
+              set: [state: :absent, gc_after: nil],
+              inc: [version: 1]
+            )
+
+          _ ->
+            :ok
+        end
+    end
   end
 
   defp touch_blob!(key, size) do

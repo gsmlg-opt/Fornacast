@@ -119,6 +119,7 @@ defmodule ForgePulls.SnapshotRefresh do
         where:
           pull.id == ^expected.id and pull.repository_id == ^expected.repository_id and
             pull.issue_id == ^expected.issue_id and pull.draft == ^expected.draft and
+            is_nil(pull.merged_at) == ^is_nil(expected.merged_at) and
             pull.head_ref == ^expected.head_ref and pull.base_ref == ^expected.base_ref and
             pull.head_sha == ^expected.head_sha and pull.base_sha == ^expected.base_sha,
         lock: "FOR UPDATE"
@@ -404,8 +405,9 @@ defmodule ForgePulls do
       with {:ok, repository} <- canonical_read_repository(repository, actor) do
         with_read_path(repository, fn path ->
           with {:ok, head, base} <- resolve_pull_pair_path(repository, pull, path),
+               {:ok, ancestor} <- comparison_ancestor(path, pull.analysis, base, head),
                {:ok, diff} <-
-                 GitCore.diff_between(path, base.oid, head.oid,
+                 GitCore.diff_between(path, ancestor, head.oid,
                    page: page,
                    per_page: per_page
                  ) do
@@ -427,6 +429,51 @@ defmodule ForgePulls do
   end
 
   def changed_files(_repository, _pull, _actor, _opts), do: {:error, :not_found}
+
+  # Share the immutable, bounded merge analysis between list/detail projections.
+  # Unavailable statistics must not be presented as a zero-change pull.
+  def comparison_statistics(repository, %PullRequest{} = pull, actor, deadline) do
+    with %{merge_base_oid: ancestor, head_oid: head} = analysis when is_binary(ancestor) <-
+           pull.analysis,
+         true <- repository.id == pull.repository_id and pull.head_repository_id == repository.id,
+         true <- deadline > System.monotonic_time(:millisecond),
+         {:ok, canonical} <- canonical_read_repository(repository, actor),
+         true <- canonical.id == repository.id,
+         {:ok, diff} <-
+           with_read_path(canonical, fn path ->
+             remaining = deadline - System.monotonic_time(:millisecond)
+
+             if remaining > 0 do
+               GitCore.diff_between(path, ancestor, head, per_page: 1, deadline_ms: remaining)
+             else
+               {:error, :deadline_exceeded}
+             end
+           end) do
+      %{
+        commits: analysis.commit_count,
+        changed_files: diff.changed_files,
+        additions: diff.additions,
+        deletions: diff.deletions
+      }
+    else
+      _ -> %{}
+    end
+  end
+
+  defp comparison_ancestor(
+         _path,
+         %{base_oid: base, head_oid: head, merge_base_oid: ancestor},
+         %{oid: base},
+         %{oid: head}
+       )
+       when is_binary(ancestor),
+       do: {:ok, ancestor}
+
+  defp comparison_ancestor(path, _analysis, base, head) do
+    with {:ok, analysis} <- GitCore.merge_analysis(path, base.oid, head.oid) do
+      {:ok, analysis.merge_base_oid}
+    end
+  end
 
   @spec list_pull_requests(ForgeRepos.Repository.t(), map() | nil, keyword()) ::
           {:ok, Page.t(PullRequest.t())} | {:error, error_reason()}
@@ -1057,6 +1104,10 @@ defmodule ForgePulls do
     end)
   end
 
+  defp resolve_updated_base(_repository, %PullRequest{merged_at: merged_at} = pull, _attrs)
+       when not is_nil(merged_at),
+       do: {:ok, Map.take(pull, [:head_ref, :base_ref, :head_sha, :base_sha])}
+
   defp resolve_updated_base(repository, %{head_repository_id: head_id} = pull, attrs)
        when head_id != repository.id do
     snapshot = Map.take(pull, [:head_ref, :base_ref, :head_sha, :base_sha])
@@ -1155,14 +1206,33 @@ defmodule ForgePulls do
              id: expected_pull.id,
              repository_id: repository.id
            ),
-         true <- pull.head_repository_id == repository.id,
-         {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
-         {:ok, base} <- resolve_ref_path(path, pull.base_ref, :invalid_base) do
-      {:ok, head, base}
+         true <- pull.head_repository_id == repository.id do
+      comparison_pair(path, pull)
     else
       false -> {:error, :cross_repository_head}
       nil -> {:error, :not_found}
       {:error, _} = error -> error
+    end
+  end
+
+  # A completed two-parent merge is durable evidence even for older rows where
+  # a later detail read refreshed the stored branch tips. Imported squash and
+  # rebase merges retain their provider snapshots instead.
+  defp comparison_pair(path, %PullRequest{merged_at: merged_at} = pull)
+       when not is_nil(merged_at) do
+    {base, head} =
+      case GitCore.commit(path, pull.merge_commit_sha) do
+        {:ok, %{parents: [base, head]}} -> {base, head}
+        _ -> {pull.base_sha, pull.head_sha}
+      end
+
+    {:ok, %{ref: pull.head_ref, oid: head}, %{ref: pull.base_ref, oid: base}}
+  end
+
+  defp comparison_pair(path, pull) do
+    with {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
+         {:ok, base} <- resolve_ref_path(path, pull.base_ref, :invalid_base) do
+      {:ok, head, base}
     end
   end
 
@@ -1524,6 +1594,10 @@ defmodule ForgePulls do
        when head_id != repository.id,
        do: {:ok, %{pull | analysis: unknown_analysis(pull)}}
 
+  defp refresh_analysis(%PullRequest{merged_at: merged_at} = pull, _repository)
+       when not is_nil(merged_at),
+       do: {:ok, pull}
+
   defp refresh_analysis(pull, repository) do
     with_read_path(repository, fn path ->
       with {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
@@ -1569,8 +1643,7 @@ defmodule ForgePulls do
 
   defp ensure_analysis(pull, _repository, absolute_deadline, path) when is_binary(path) do
     with true <- absolute_deadline > System.monotonic_time(:millisecond),
-         {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
-         {:ok, base} <- resolve_ref_path(path, pull.base_ref, :invalid_base),
+         {:ok, head, base} <- comparison_pair(path, pull),
          remaining when remaining > 0 <-
            absolute_deadline - System.monotonic_time(:millisecond),
          {:ok, analysis} <- pull_analysis_path(path, base, head, deadline_ms: remaining) do

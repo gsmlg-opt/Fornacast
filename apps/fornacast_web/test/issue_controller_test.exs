@@ -262,6 +262,12 @@ defmodule FornacastWeb.IssueControllerTest do
     %{alice: alice, bob: bob, public: public, private: private, disabled: disabled}
   end
 
+  test "conversation accepts the next page and rejects invalid page numbers" do
+    assert (request_conn() |> get("/alice/public-repo/issues/7?page=2")).status == 200
+    assert [{:issue, [_repository, _owner, nil, 7, [comment_page: 2]]}] = TestPage.calls()
+    assert (request_conn() |> get("/alice/public-repo/issues/7?page=0")).status == 404
+  end
+
   test "anonymous readers list ordinary issues with allowlisted filters and preserved pagination" do
     query =
       URI.encode_query(%{
@@ -542,6 +548,23 @@ defmodule FornacastWeb.IssueControllerTest do
 
     assert cleared_attrs["labels"] == []
     assert cleared_attrs["assignees"] == []
+  end
+
+  test "the 101st comment redirects to the page containing it", %{bob: bob} do
+    TestIssues.respond(:get, fn [_actor, _owner, _repository, number] ->
+      {:ok, %{TestPage.issue(number, "Pull", :pull_request) | comment_count: 100}}
+    end)
+
+    conn =
+      submit_with_csrf(
+        bob,
+        "/alice/public-repo/issues/9",
+        :post,
+        "/alice/public-repo/issues/9/comments",
+        %{"comment" => %{"body" => "Next page"}}
+      )
+
+    assert redirected_to(conn) == "/alice/public-repo/pulls/9?page=2"
   end
 
   test "comment creation loads canonical kind and redirects pull-backed conversations", %{

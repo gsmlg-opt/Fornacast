@@ -24,14 +24,14 @@ defmodule FornacastWeb.RepositoryCollaborationPageTestIssues do
 
   def get(_viewer, _owner, _repository, number), do: {:ok, %{number: number}}
 
-  def list_comments(_viewer, _owner, _repository, number, _filters),
+  def list_comments(_viewer, _owner, _repository, number, filters),
     do:
       {:ok,
        %Fornacast.Page{
          entries: [%{issue_number: number}],
          total: 1,
-         page: 1,
-         per_page: 100
+         page: filters.page,
+         per_page: filters.per_page
        }}
 end
 
@@ -104,6 +104,19 @@ defmodule FornacastWeb.RepositoryCollaborationPageTest do
     Process.delete({FornacastWeb.RepositoryCollaborationPageTestIssues, :counts})
     Process.delete({FornacastWeb.RepositoryCollaborationPageTestIssues, :count_calls})
     :ok
+  end
+
+  test "issue and pull conversations both pass the requested comment page to the domain" do
+    for kind <- [:issue, :pull] do
+      assert {:ok, %{content: %{comments: %{page: 2, per_page: 100}}}} =
+               apply(RepositoryCollaborationPage, kind, [
+                 repository(),
+                 owner(),
+                 owner(),
+                 7,
+                 Keyword.put(@modules, :comment_page, 2)
+               ])
+    end
   end
 
   test "repository collaboration composition exposes all six typed page kinds and counts" do

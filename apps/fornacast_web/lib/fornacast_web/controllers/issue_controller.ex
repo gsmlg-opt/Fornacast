@@ -50,21 +50,22 @@ defmodule FornacastWeb.IssueController do
 
   def show(
         conn,
-        %{"owner" => owner_slug, "repo" => repository_slug, "number" => number}
+        %{"owner" => owner_slug, "repo" => repository_slug, "number" => number} = params
       ) do
     with {:ok, context} <- RepositoryWeb.fetch(conn, owner_slug, repository_slug),
          :ok <- issues_enabled(context.repository),
          {:ok, number} <- positive_integer(number),
+         {:ok, page} <- positive_integer(Map.get(params, "page", "1")),
          {:ok, result} <-
            collaboration_page(conn).issue(
              context.repository,
              context.owner,
              context.viewer,
              number,
-             []
+             if(page == 1, do: [], else: [comment_page: page])
            ) do
       case result.content.issue.kind do
-        :pull_request -> private_redirect(conn, RepositoryPaths.pull_path(result.chrome, number))
+        :pull_request -> redirect_to_issue(conn, context, result.content.issue, page)
         :issue -> RepositoryWeb.render(conn, result, html_module(conn), :show)
       end
     else
@@ -209,7 +210,7 @@ defmodule FornacastWeb.IssueController do
              attrs,
              RequestMetadata.from_conn(conn)
            ) do
-      redirect_to_issue(conn, context, issue)
+      redirect_to_issue(conn, context, issue, div(issue.comment_count || 0, 100) + 1)
     else
       {:error, {:validation, errors}} ->
         render_comment_error(conn, owner_slug, repository_slug, number, :create, params, errors)
@@ -256,7 +257,7 @@ defmodule FornacastWeb.IssueController do
              attrs,
              RequestMetadata.from_conn(conn)
            ) do
-      redirect_to_issue(conn, context, issue)
+      redirect_to_issue(conn, context, issue, comment_page(conn))
     else
       {:error, {:validation, errors}} ->
         render_comment_error(
@@ -308,7 +309,12 @@ defmodule FornacastWeb.IssueController do
              id,
              RequestMetadata.from_conn(conn)
            ) do
-      redirect_to_issue(conn, context, issue)
+      redirect_to_issue(
+        conn,
+        context,
+        issue,
+        min(comment_page(conn), max(1, div((issue.comment_count || 0) + 98, 100)))
+      )
     else
       {:error, :invalid_integer} -> RepositoryWeb.error(conn, nil, :not_found)
       {:error, reason} -> RepositoryWeb.error(conn, nil, reason)
@@ -531,12 +537,20 @@ defmodule FornacastWeb.IssueController do
   defp comment_parent(%{issue_number: number}, number), do: :ok
   defp comment_parent(_comment, _number), do: {:error, :not_found}
 
-  defp redirect_to_issue(conn, context, %{kind: :pull_request, number: number}) do
-    private_redirect(conn, RepositoryPaths.pull_path(path_chrome(context), number))
+  defp comment_page(conn) do
+    case positive_integer(conn.params["page"]) do
+      {:ok, page} -> page
+      _ -> 1
+    end
   end
 
-  defp redirect_to_issue(conn, context, %{number: number}) do
-    private_redirect(conn, RepositoryPaths.issue_path(path_chrome(context), number))
+  defp redirect_to_issue(conn, context, %{kind: kind, number: number}, page \\ 1) do
+    path =
+      if kind == :pull_request,
+        do: RepositoryPaths.pull_path(path_chrome(context), number),
+        else: RepositoryPaths.issue_path(path_chrome(context), number)
+
+    private_redirect(conn, if(page > 1, do: RepositoryPaths.page_href(path, page), else: path))
   end
 
   defp path_chrome(context) do
@@ -627,7 +641,7 @@ defmodule FornacastWeb.IssueController do
              context.owner,
              context.viewer,
              number,
-             []
+             if(comment_page(conn) == 1, do: [], else: [comment_page: comment_page(conn)])
            ) do
       {:ok, result, PullRequestHTML}
     end
@@ -640,7 +654,7 @@ defmodule FornacastWeb.IssueController do
              context.owner,
              context.viewer,
              number,
-             []
+             if(comment_page(conn) == 1, do: [], else: [comment_page: comment_page(conn)])
            ) do
       {:ok, result, html_module(conn)}
     end

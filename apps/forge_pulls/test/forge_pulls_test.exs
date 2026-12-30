@@ -274,6 +274,54 @@ defmodule ForgePullsTest do
     assert {:error, :not_found} = ForgePulls.changed_files(repository, pull, outsider, [])
   end
 
+  test "merged conversations retain the reviewed commits and diff after both branches advance" do
+    owner = user_fixture(unique("history"))
+    repo = repository_fixture(owner)
+    path = ForgeRepos.absolute_storage_path(repo)
+    {base, [first, second, head]} = create_comparison_branches!(repo)
+    assert {:ok, pull} = create_pull(repo, owner, "History", "feature", "main")
+
+    assert {:ok, %{sha: merged}} =
+             ForgePulls.merge(
+               repo,
+               pull,
+               owner,
+               %{sha: head},
+               request_metadata(unique("history-merge"))
+             )
+
+    git!(path, ["update-ref", "refs/heads/main", child_commit!(path, merged, "later main")])
+    git!(path, ["update-ref", "refs/heads/feature", child_commit!(path, head, "later head")])
+
+    assert {:ok, detail} = ForgePulls.get_pull_request(repo, pull.issue.number, owner)
+    assert detail.analysis.base_oid == base
+    assert detail.analysis.head_oid == head
+    assert {:ok, %{entries: commits}} = ForgePulls.list_commits(repo, detail, owner)
+    assert Enum.map(commits, & &1.oid) == [head, second, first]
+
+    assert {:ok, %{total: 2, additions: 2, deletions: 1}} =
+             ForgePulls.changed_files(repo, detail, owner)
+
+    assert %PullRequest{head_sha: ^head, base_sha: ^base} = Repo.get!(PullRequest, pull.id)
+
+    # Old installations could have refreshed the row after the merge.
+    Repo.update!(Ecto.Changeset.change(detail, base_sha: merged))
+    assert {:ok, %{total: 3}} = ForgePulls.list_commits(repo, detail, owner)
+    assert {:ok, %{total: 2}} = ForgePulls.changed_files(repo, detail, owner)
+  end
+
+  test "the files view excludes changes made only to the base branch" do
+    owner = user_fixture(unique("ancestor"))
+    repo = repository_fixture(owner)
+    path = ForgeRepos.absolute_storage_path(repo)
+    {base, _} = create_comparison_branches!(repo)
+    git!(path, ["update-ref", "refs/heads/main", child_commit!(path, base, "delete on main")])
+    assert {:ok, pull} = create_pull(repo, owner, "Diverged", "feature", "main")
+
+    assert {:ok, %{total: 2, additions: 2, deletions: 1}} =
+             ForgePulls.changed_files(repo, pull, owner)
+  end
+
   test "comparison holds one repository read handle across every Git phase" do
     owner = user_fixture(unique("pull-single-read-owner"))
     repository = repository_fixture(owner)

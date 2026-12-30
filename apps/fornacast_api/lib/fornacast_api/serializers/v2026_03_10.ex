@@ -75,6 +75,7 @@ defmodule FornacastAPI.Serializers.V2026_03_10 do
              :branch,
              :git_ref,
              :commit_summary,
+             :pull_file,
              :commit_detail,
              :content_commit,
              :content_entry,

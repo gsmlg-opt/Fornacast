@@ -56,6 +56,7 @@ defmodule GitCore.MergeAnalysis do
   defstruct [
     :base_oid,
     :head_oid,
+    :merge_base_oid,
     :mergeable,
     :ahead_by,
     :behind_by,
@@ -66,6 +67,7 @@ defmodule GitCore.MergeAnalysis do
   @type t :: %__MODULE__{
           base_oid: String.t(),
           head_oid: String.t(),
+          merge_base_oid: String.t() | nil,
           mergeable: boolean(),
           ahead_by: non_neg_integer(),
           behind_by: non_neg_integer(),

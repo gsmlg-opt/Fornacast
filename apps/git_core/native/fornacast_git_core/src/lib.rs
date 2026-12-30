@@ -51,6 +51,7 @@ type NativeCommit = (
     Vec<String>,
 );
 
+type NativeRangeCommit = (NativeCommit, String);
 type NativeTreeEntry = (String, String, String, String);
 type NativeBlobMetadata = (Vec<u8>, String, u64);
 type NativeBlobBody<'env> = (u64, rustler::Binary<'env>, bool, bool);
@@ -86,7 +87,7 @@ type NativeReceiveCommand = (String, String, String);
 type NativeReceiveStatus = (String, String, String);
 type NativeError = (String, String);
 type NativeSignature = (Vec<u8>, Vec<u8>, i64, i32);
-type NativeMergeAnalysis = (String, String, bool, u64, u64, u64, u64);
+type NativeMergeAnalysis = ((String, String), String, bool, u64, u64, u64, u64);
 
 struct PackObject {
     kind: gix_object::Kind,
@@ -1638,7 +1639,7 @@ fn commit_range_page(
     commit_limit: usize,
     byte_limit: u64,
     deadline_ms: u64,
-) -> Result<(Vec<NativeCommit>, usize), NativeError> {
+) -> Result<(Vec<NativeRangeCommit>, usize), NativeError> {
     commit_range_page_impl(
         &path,
         &base_oid,
@@ -1660,7 +1661,7 @@ fn commit_range_page_impl(
     commit_limit: usize,
     byte_limit: u64,
     deadline_ms: u64,
-) -> Result<(Vec<NativeCommit>, usize), NativeError> {
+) -> Result<(Vec<NativeRangeCommit>, usize), NativeError> {
     let page = comparison_page(page)?;
     let deadline = Instant::now() + commit_scan_duration(deadline_ms);
     check_commit_deadline(deadline)?;
@@ -1679,7 +1680,7 @@ fn commit_range_page_impl(
 
     for oid in &range[window.start..window.end] {
         check_commit_deadline(deadline)?;
-        commits.push(hydrate_commit(&repo, *oid, deadline)?);
+        commits.push(hydrate_range_commit(&repo, *oid, deadline)?);
     }
     check_commit_deadline(deadline)?;
     Ok((commits, total))
@@ -2505,6 +2506,14 @@ fn hydrate_commit(
     oid: gix_hash::ObjectId,
     deadline: Instant,
 ) -> Result<NativeCommit, NativeError> {
+    hydrate_range_commit(repo, oid, deadline).map(|(commit, _)| commit)
+}
+
+fn hydrate_range_commit(
+    repo: &gix::Repository,
+    oid: gix_hash::ObjectId,
+    deadline: Instant,
+) -> Result<NativeRangeCommit, NativeError> {
     check_commit_deadline(deadline)?;
     let commit = find_graph_commit(repo, oid, CommitPosition::Ancestor)?;
     check_commit_deadline(deadline)?;
@@ -2545,7 +2554,7 @@ fn hydrate_commit(
     );
     check_commit_deadline(deadline)?;
 
-    Ok(commit)
+    Ok((commit, decoded.tree().to_string()))
 }
 
 fn hydrate_tree_commit(
@@ -4817,7 +4826,7 @@ fn compute_bounded_merge(
         .has_unresolved_conflicts(gix::merge::tree::TreatAsUnresolved::git());
 
     let native_analysis = (
-        metrics.base_oid.to_string(),
+        (metrics.base_oid.to_string(), merge_base_oid.to_string()),
         metrics.head_oid.to_string(),
         mergeable,
         usize_to_u64(metrics.ahead_by, "ahead count")?,
@@ -8135,7 +8144,7 @@ mod tests {
         assert_eq!(
             commits
                 .into_iter()
-                .map(|commit| commit.0)
+                .map(|(commit, _)| commit.0)
                 .collect::<Vec<_>>(),
             vec![head.clone(), first]
         );

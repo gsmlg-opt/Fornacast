@@ -93,6 +93,109 @@ defmodule ForgeImports.PatSyncWorkerTest do
     }
   end
 
+  test "mixed-case provider login is preserved through discovery, authorization and recovery",
+       c do
+    stub =
+      FakeGitHub.start!(%{
+        organization: %{"id" => 1, "login" => "Source-Org"},
+        repos: [
+          %{id: 2188, name: "alpha", owner: "Source-Org"},
+          %{id: 2189, name: "beta", owner: "Source-Org"}
+        ]
+      })
+
+    c = %{c | stub: stub}
+    version = to_string(c.config.lock_version)
+    assert {:ok, job} = OrganizationPatSettings.sync(c.owner, c.org.id, version, %{})
+    assert :pending = PatSyncWorker.perform(job.id, discovery_options: discovery_options(c))
+    run = Repo.get!(ImportRun, Repo.reload!(job).import_run_id)
+    assert run.source_owner_login == "Source-Org"
+    assert :ok = PatSyncWorker.import_authorized?(run.id)
+    assert :pending = PatSyncWorker.perform(job.id)
+
+    [alpha, beta] =
+      Repo.all(from(i in RepositoryItem, where: i.import_run_id == ^run.id, order_by: i.id))
+
+    complete_item!(alpha, c)
+    fail_import!(job, beta)
+    assert {:ok, retry} = OrganizationPatSettings.sync(c.owner, c.org.id, version, %{})
+    assert retry.progress[to_string(alpha.id)]["status"] == "succeeded"
+    assert :ok = PatSyncWorker.import_authorized?(retry.import_run_id)
+  end
+
+  test "repeated import failures leave a discovery turn for existing and new repositories", c do
+    version = to_string(c.config.lock_version)
+    assert {:ok, job} = OrganizationPatSettings.sync(c.owner, c.org.id, version, %{})
+    assert :pending = PatSyncWorker.perform(job.id, discovery_options: discovery_options(c))
+    assert :pending = PatSyncWorker.perform(job.id)
+    run_id = Repo.reload!(job).import_run_id
+
+    [alpha, beta] =
+      Repo.all(from(i in RepositoryItem, where: i.import_run_id == ^run_id, order_by: i.id))
+
+    complete_item!(alpha, c)
+    fail_import!(job, beta)
+    assert {:ok, retry} = OrganizationPatSettings.sync(c.owner, c.org.id, version, %{})
+    assert :pending = PatSyncWorker.perform(retry.id)
+    retried = Repo.get_by!(RepositoryItem, import_run_id: retry.import_run_id)
+    assert retried.predecessor_item_id == beta.id
+    fail_import!(retry, retried)
+
+    stub =
+      FakeGitHub.start!(%{
+        organization: %{"id" => 1, "login" => "source-org"},
+        repos: [
+          %{id: alpha.github_repository_id, name: "alpha", owner: "source-org"},
+          %{id: beta.github_repository_id, name: "beta", owner: "source-org"},
+          %{id: beta.github_repository_id + 1, name: "gamma", owner: "source-org"}
+        ]
+      })
+
+    c = %{c | stub: stub}
+    config = Repo.reload!(c.config)
+    Repo.update!(Ecto.Changeset.change(config, trigger_mode: "interval", last_sync_at: nil))
+    assert :ok = ForgeImports.PatSyncScheduler.run_once()
+    fresh = Repo.get_by!(PatSyncRun, configuration_id: config.id, state: "queued")
+    assert is_nil(fresh.import_run_id)
+    assert :pending = PatSyncWorker.perform(fresh.id, discovery_options: discovery_options(c))
+    assert :pending = PatSyncWorker.perform(fresh.id)
+    fresh = Repo.reload!(fresh)
+    rows = Map.new(fresh.progress, fn {_, row} -> {row["source_full_name"], row} end)
+    assert %{"mode" => "update"} = rows["source-org/alpha"]
+    assert %{"status" => "failed", "error" => "recovery_pending"} = rows["source-org/beta"]
+    assert %{"mode" => "import"} = rows["source-org/gamma"]
+
+    complete_item!(
+      Repo.get_by!(RepositoryItem, import_run_id: fresh.import_run_id, source_name: "gamma"),
+      c
+    )
+
+    assert :pending =
+             PatSyncWorker.perform(fresh.id,
+               sync_repository: fn _, _, _, "source-org/alpha", _ -> :ok end
+             )
+
+    assert {:error, :repository_sync_failed} = PatSyncWorker.perform(fresh.id)
+    assert {:ok, resumed} = OrganizationPatSettings.sync(c.owner, c.org.id, version, %{})
+    assert Repo.get!(ImportRun, resumed.import_run_id).predecessor_run_id == retry.import_run_id
+
+    assert Repo.get_by!(RepositoryItem, import_run_id: resumed.import_run_id).predecessor_item_id ==
+             retried.id
+  end
+
+  defp fail_import!(job, item) do
+    Repo.update!(
+      Ecto.Changeset.change(item,
+        state: :failed,
+        failure_kind: "corrupt_repository",
+        failure_count: 1
+      )
+    )
+
+    assert {:ok, _} = ForgeImports.RunAggregator.finish_if_terminal(item.import_run_id)
+    assert {:error, :repository_sync_failed} = PatSyncWorker.perform(job.id)
+  end
+
   test "reports the current import failure and clears it after progress", c do
     {:ok, job} =
       OrganizationPatSettings.sync(c.owner, c.org.id, to_string(c.config.lock_version), %{},

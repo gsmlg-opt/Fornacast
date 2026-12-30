@@ -88,10 +88,7 @@ defmodule FornacastAPI.ProxyContractTest do
 
     app = service!(compose, "app")
 
-    assert app =~
-             ~r/expose:\s*\n\s+- ["']?4890["']?\s*\n\s+- ["']?4891["']?\s*\n\s+- ["']?2222["']?/s
-
-    assert app =~ ~r/ports:\s*\n\s+- ["']2222:2222["']/s
+    assert app =~ ~r/expose:\s*\n\s+- ["']?4890["']?\s*\n\s+- ["']?4891["']?/s
     refute app =~ ~r/["']4000:(?:4000|4890)["']/
     assert app =~ ~r/networks:\s*\n\s+- fornacast-internal/s
 
@@ -118,6 +115,13 @@ defmodule FornacastAPI.ProxyContractTest do
 
     assert compose =~
              ~r/^networks:\s*\n\s+fornacast-internal:\s*\n\s+driver: bridge\s*\n\s+ipam:\s*\n\s+config:\s*\n\s+- subnet: 172\.30\.0\.0\/24/m
+  end
+
+  test "Compose publishes the same configurable SSH port the app advertises and listens on" do
+    app = service!(read!("docker-compose.yml"), "app")
+    port = "${FORNACAST_SSH_PORT:-2222}"
+    assert app =~ "FORNACAST_SSH_PORT: #{port}"
+    assert app =~ ~s|      - "#{port}"\n    ports:\n      - "#{port}:#{port}"|
   end
 
   test "the public proxy smoke is bounded and checks both API versions, uploads, and web health" do

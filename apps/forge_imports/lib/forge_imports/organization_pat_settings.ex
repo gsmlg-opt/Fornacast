@@ -2,7 +2,7 @@ defmodule ForgeImports.OrganizationPatSettings do
   @moduledoc "GitHub organization inventory and PAT-backed synchronization entrypoints."
   import Ecto.Query
 
-  alias ForgeImports.{ImportRun, PatSyncRun, RepositoryItem}
+  alias ForgeImports.{ImportRun, PatSyncRecovery, PatSyncRun, RepositoryItem}
   alias ForgeMirrors.PatSettings
 
   def refresh(actor, organization_id, version, metadata, opts \\ []) do
@@ -139,17 +139,19 @@ defmodule ForgeImports.OrganizationPatSettings do
     with {:ok, metadata} <- ForgeAccounts.validate_github_request_metadata(metadata) do
       Repo.transact(fn ->
         Repo.one(
-          from org in ForgeAccounts.Organization,
+          from(org in ForgeAccounts.Organization,
             where: org.id == ^expected.organization_id,
             lock: "FOR UPDATE"
+          )
         )
 
         with :ok <- authorize_source_request(actor, expected),
              %ForgeMirrors.PatConfiguration{} = config <-
                Repo.one(
-                 from c in ForgeMirrors.PatConfiguration,
+                 from(c in ForgeMirrors.PatConfiguration,
                    where: c.id == ^expected.id,
                    lock: "FOR UPDATE"
+                 )
                ),
              :ok <- required_source(config, opts),
              :ok <- sync_enabled(config, version),
@@ -158,9 +160,10 @@ defmodule ForgeImports.OrganizationPatSettings do
              true <- OrganizationExecution.scope_matches?(config, scope) do
           active =
             Repo.one(
-              from job in PatSyncRun,
+              from(job in PatSyncRun,
                 where: job.configuration_id == ^config.id and job.state in ["queued", "running"],
                 lock: "FOR UPDATE"
+              )
             )
 
           cond do
@@ -175,7 +178,7 @@ defmodule ForgeImports.OrganizationPatSettings do
 
             true ->
               with {:ok, job} <- insert_organization_job(actor, config, scope, metadata),
-                   {:ok, recovered} <- recover_organization_import(job, scope),
+                   {:ok, recovered} <- recover_organization_import(job, PatSyncRecovery.next(job)),
                    do: queue_job(recovered)
           end
         else
@@ -237,7 +240,7 @@ defmodule ForgeImports.OrganizationPatSettings do
            )
            |> Fornacast.Repo.update(),
          {:ok, job} <- insert_organization_job(actor, config, scope, metadata),
-         {:ok, job} <- recover_organization_import(job, scope),
+         {:ok, job} <- recover_organization_import(job, PatSyncRecovery.restarting(job, previous)),
          do: queue_job(job)
   end
 
@@ -257,34 +260,7 @@ defmodule ForgeImports.OrganizationPatSettings do
     end
   end
 
-  defp recover_organization_import(job, scope) do
-    candidates =
-      Fornacast.Repo.all(
-        from previous in PatSyncRun,
-          join: run in ImportRun,
-          on: run.id == previous.import_run_id,
-          left_join: successor in ImportRun,
-          on: successor.predecessor_run_id == run.id,
-          where:
-            previous.configuration_id == ^job.configuration_id and previous.state == "failed" and
-              previous.credential_source == ^job.credential_source and is_nil(successor.id) and
-              run.credential_source == ^job.credential_source and
-              run.state in [:failed, :canceled, :completed_with_warnings],
-          order_by: [desc: previous.id]
-      )
-
-    previous =
-      Enum.find(candidates, fn candidate ->
-        ForgeImports.OrganizationExecution.scope_matches?(candidate, scope) and
-          Fornacast.Repo.exists?(
-            from item in RepositoryItem,
-              where:
-                item.import_run_id == ^candidate.import_run_id and
-                  item.selected == true and item.state in [:failed, :canceled] and
-                  is_nil(item.cleanup_state) and item.publication_evidence == ^%{}
-          )
-      end)
-
+  defp recover_organization_import(job, previous) do
     if previous do
       metadata = Map.put(job.request_metadata, "operation_id", "organization-pat-sync-#{job.id}")
 
@@ -456,27 +432,7 @@ defmodule ForgeImports.OrganizationPatSettings do
   end
 
   defp recover_import(job, owner, config) do
-    previous =
-      Fornacast.Repo.one(
-        from j in PatSyncRun,
-          join: r in ImportRun,
-          on: r.id == j.import_run_id,
-          left_join: successor in ImportRun,
-          on: successor.predecessor_run_id == r.id,
-          join: i in RepositoryItem,
-          on: i.import_run_id == r.id,
-          where:
-            j.configuration_id == ^config.id and j.state == "failed" and
-              j.owner_user_id == ^owner.id and j.github_identity_id == ^config.github_identity_id and
-              j.github_organization == ^config.github_organization and
-              is_nil(successor.id) and
-              r.state in [:failed, :canceled, :completed_with_warnings] and
-              i.selected == true and i.state in [:failed, :canceled] and
-              is_nil(i.cleanup_state) and i.publication_evidence == ^%{},
-          distinct: j.id,
-          order_by: [desc: j.id],
-          limit: 1
-      )
+    previous = PatSyncRecovery.next(job)
 
     if previous do
       metadata = Map.put(job.request_metadata, "operation_id", "organization-pat-sync-#{job.id}")

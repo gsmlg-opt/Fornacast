@@ -71,6 +71,7 @@ defmodule GitCore.Commit do
   ]
   defstruct [
     :oid,
+    :tree_oid,
     :title,
     :message,
     :author_name,
@@ -84,6 +85,7 @@ defmodule GitCore.Commit do
 
   @type t :: %__MODULE__{
           oid: String.t(),
+          tree_oid: String.t() | nil,
           title: String.t(),
           message: String.t() | nil,
           author_name: String.t(),

@@ -219,6 +219,7 @@ defmodule FornacastAPI.PullContractTest do
       rendered =
         version
         |> Serializer.render(:pull, fixed_pull(),
+          statistics: %{commits: 0, changed_files: 0, additions: 0, deletions: 0},
           owner: "octocat",
           repo: "hello-world",
           actor: nil,

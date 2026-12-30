@@ -83,6 +83,8 @@ defmodule FornacastAPI.Router do
 
     get "/repos/:owner/:repo/pulls", PullController, :index
     post "/repos/:owner/:repo/pulls", PullController, :create
+    get "/repos/:owner/:repo/pulls/:pull_number/commits", PullController, :commits
+    get "/repos/:owner/:repo/pulls/:pull_number/files", PullController, :files
     get "/repos/:owner/:repo/pulls/:pull_number/merge", PullMergeController, :check
     put "/repos/:owner/:repo/pulls/:pull_number/merge", PullMergeController, :merge
     get "/repos/:owner/:repo/pulls/:pull_number", PullController, :show

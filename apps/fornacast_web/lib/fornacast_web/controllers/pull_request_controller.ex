@@ -96,16 +96,17 @@ defmodule FornacastWeb.PullRequestController do
     end
   end
 
-  def show(conn, %{"owner" => owner_slug, "repo" => repository_slug, "number" => number}) do
+  def show(conn, %{"owner" => owner_slug, "repo" => repository_slug, "number" => number} = params) do
     with {:ok, context} <- RepositoryWeb.fetch(conn, owner_slug, repository_slug),
          {:ok, number} <- positive_integer(number),
+         {:ok, page} <- positive_integer(Map.get(params, "page", "1")),
          {:ok, result} <-
            collaboration_page(conn).pull(
              context.repository,
              context.owner,
              context.viewer,
              number,
-             []
+             if(page == 1, do: [], else: [comment_page: page])
            ) do
       RepositoryWeb.render(conn, result, html_module(conn), :show)
     else

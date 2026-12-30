@@ -34,7 +34,8 @@ defmodule FornacastAPI.PullController do
          {:ok, view} <- ForgeRepos.repository_view(actor, repository),
          {:ok, filters} <- list_filters(conn.query_params),
          {:ok, page} <- ForgePulls.list_pull_requests(repository, actor, filters) do
-      body = Enum.map(page.entries, &render_pull(conn, &1, owner, repo, actor, view))
+      deadline = System.monotonic_time(:millisecond) + 5_000
+      body = Enum.map(page.entries, &render_pull(conn, &1, owner, repo, actor, view, deadline))
 
       Response.paginated(conn, 200, body, page,
         url: request_path_with_query(conn),
@@ -60,6 +61,57 @@ defmodule FornacastAPI.PullController do
       )
     else
       {:error, reason} -> render_error(conn, reason, @show_url)
+    end
+  end
+
+  def commits(conn, params), do: comparison_page(conn, params, :commits)
+  def files(conn, params), do: comparison_page(conn, params, :files)
+
+  defp comparison_page(conn, %{"owner" => owner, "repo" => repo, "pull_number" => number}, kind) do
+    conn = fetch_query_params(conn)
+    actor = optional_actor(conn.assigns[:api_auth])
+
+    with {:ok, repository} <- authorized_repository(actor, owner, repo),
+         {:ok, scopes} <-
+           authorize_scope(conn.assigns[:api_auth], :repository_read, repository.visibility),
+         conn <- assign(conn, :accepted_scopes, scopes),
+         {:ok, number} <- positive_integer(number),
+         {:ok, filters} <- Pagination.parse(conn.query_params),
+         {:ok, pull} <- ForgePulls.get_pull_request(repository, number, actor),
+         {:ok, page} <- read_page(kind, repository, pull, actor, filters) do
+      resource = if kind == :commits, do: :commit_summary, else: :pull_file
+
+      opts = [
+        owner: owner,
+        repo: repo,
+        head: pull.analysis.head_oid,
+        base: pull.analysis.merge_base_oid || pull.analysis.base_oid
+      ]
+
+      body =
+        Enum.map(page.entries, &Serializer.render(conn.assigns.api_version, resource, &1, opts))
+
+      Response.paginated(conn, 200, body, page,
+        url: request_path_with_query(conn),
+        accepted_scopes: scopes
+      )
+    else
+      {:error, reason} -> render_error(conn, reason, @show_url)
+    end
+  end
+
+  defp read_page(:commits, repository, pull, actor, opts),
+    do: ForgePulls.list_commits(repository, pull, actor, opts)
+
+  defp read_page(:files, repository, pull, actor, opts) do
+    with {:ok, page} <- ForgePulls.changed_files(repository, pull, actor, opts) do
+      {:ok,
+       %Fornacast.Page{
+         entries: page.entries,
+         total: page.total,
+         page: page.page,
+         per_page: page.per_page
+       }}
     end
   end
 
@@ -179,11 +231,22 @@ defmodule FornacastAPI.PullController do
   defp authorized_repository(actor, owner, repo),
     do: ForgeRepos.fetch_authorized_repository(actor, owner, repo, :repository_read)
 
-  defp render_pull(conn, pull, owner, repo, actor, view) do
+  defp render_pull(
+         conn,
+         pull,
+         owner,
+         repo,
+         actor,
+         view,
+         deadline \\ System.monotonic_time(:millisecond) + 5_000
+       ) do
+    stats = ForgePulls.comparison_statistics(view.repository, pull, actor, deadline)
+
     Serializer.render(conn.assigns.api_version, :pull, pull,
       owner: owner,
       repo: repo,
       actor: actor,
+      statistics: stats,
       repository_view: view,
       head_repository_view: head_repository_view(conn, pull, actor, view)
     )

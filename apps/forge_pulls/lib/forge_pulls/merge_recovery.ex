@@ -532,6 +532,8 @@ defmodule ForgePulls.MergeRecovery do
         |> Multi.update_all(:pull_request, pull_query,
           set: [
             merge_commit_sha: operation.merge_oid,
+            head_sha: operation.expected_head_oid,
+            base_sha: operation.expected_base_oid,
             merged_at: now,
             merged_by_user_id: operation.actor_user_id,
             updated_at: now

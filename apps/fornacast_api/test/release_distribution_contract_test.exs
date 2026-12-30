@@ -92,6 +92,9 @@ defmodule FornacastAPI.ReleaseDistributionContractTest do
     assert workflow =~ "description: Git branch to release from"
     assert workflow =~ ~s(group: release-${{ github.repository }})
     assert workflow =~ "cancel-in-progress: false"
+    assert workflow =~ "queue: max"
+    assert workflow =~ "&& github.sha || inputs.git_ref"
+    assert workflow =~ "git merge-base --is-ancestor HEAD"
     assert workflow =~ ~s(scripts/resolve_release_version.sh "$VERSION_INPUT")
     assert workflow =~ ~s(git check-ref-format --branch "$GIT_REF_INPUT")
 

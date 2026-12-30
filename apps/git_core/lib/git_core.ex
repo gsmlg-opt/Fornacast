@@ -1638,6 +1638,9 @@ defmodule GitCore do
   defp lfs_kind_hint_from_native("tag"), do: :tag
   defp lfs_kind_hint_from_native("tag_or_commit"), do: :tag_or_commit
 
+  defp commit_from_native({commit, tree_oid}),
+    do: %{commit_from_native(commit) | tree_oid: tree_oid}
+
   defp commit_from_native(
          {oid, title, message, {author_name, author_email, author_time},
           {committer_name, committer_email, committer_time}, parents}
@@ -1686,12 +1689,13 @@ defmodule GitCore do
 
   defp merge_analysis_result(native_result) do
     with {:ok,
-          {native_base_oid, native_head_oid, mergeable, ahead_by, behind_by, commit_count,
-           changed_paths}} <- wrap_read(native_result, :merge_analysis) do
+          {{native_base_oid, merge_base_oid}, native_head_oid, mergeable, ahead_by, behind_by,
+           commit_count, changed_paths}} <- wrap_read(native_result, :merge_analysis) do
       {:ok,
        %GitCore.MergeAnalysis{
          base_oid: native_base_oid,
          head_oid: native_head_oid,
+         merge_base_oid: merge_base_oid,
          mergeable: mergeable,
          ahead_by: ahead_by,
          behind_by: behind_by,

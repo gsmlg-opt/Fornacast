@@ -73,13 +73,17 @@ defmodule ForgeImports.PatSyncProgress do
     |> elem(0)
   end
 
+  @doc false
+  def same_login?(a, b) when is_binary(a) and is_binary(b),
+    do: String.downcase(a, :ascii) == String.downcase(b, :ascii)
+
+  def same_login?(_, _), do: false
+
   defp matching_lineage(job, %ImportRun{} = run, source_id, seen) do
     if not MapSet.member?(seen, run.id) and run.source_kind == :organization and
          matching_source?(job, run) and
          run.destination_organization_id == job.organization_id and
-         (run.source_owner_login == job.github_organization or
-            (job.credential_source == :public and
-               String.downcase(run.source_owner_login) == job.github_organization)) and
+         same_login?(run.source_owner_login, job.github_organization) and
          run.source_owner_github_id == source_id do
       if run.predecessor_run_id do
         with %ImportRun{} = predecessor <- Repo.get(ImportRun, run.predecessor_run_id),
@@ -136,7 +140,7 @@ defmodule ForgeImports.PatSyncProgress do
       evidence["run_id"] == item.import_run_id and
       evidence["attempt_number"] == item.attempt_count and
       item.destination_owner_id == job.organization_id and
-      item.source_full_name == "#{job.github_organization}/#{item.source_name}" and
+      same_login?(item.source_full_name, "#{job.github_organization}/#{item.source_name}") and
       repository.owner_user_id == job.organization_id and
       evidence["owner_user_id"] == job.organization_id and
       repository.generation == evidence["generation"] and repository.slug == evidence["slug"] and

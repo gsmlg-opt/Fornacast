@@ -70,6 +70,62 @@ defmodule ForgeReleases.AssetsTest do
     assert {:error, :not_found} = ForgeBlobs.stat(second.storage_key)
   end
 
+  test "GC reaches deleted assets beyond a full page of live and unexpired blobs", c do
+    now = DateTime.utc_now(:second)
+    old = DateTime.add(now, -3600)
+    future = DateTime.add(now, 3600)
+
+    blobs =
+      for n <- 1..200 do
+        %{
+          storage_key: Base.encode16(:crypto.hash(:sha256, "old-#{n}"), case: :lower),
+          size: 1,
+          state: if(n <= 100, do: :ready, else: :candidate),
+          gc_after: if(n <= 100, do: nil, else: future),
+          inserted_at: old,
+          updated_at: old
+        }
+      end
+
+    assert {200, _} = Repo.insert_all(AssetBlob, blobs)
+
+    live =
+      for %{state: :ready, storage_key: key} <- blobs do
+        %{
+          repository_id: c.repository.id,
+          release_id: c.release.id,
+          uploader_user_id: c.owner.id,
+          name: key,
+          content_type: "application/octet-stream",
+          size: 1,
+          sha256_digest: key,
+          storage_key: key,
+          state: :uploaded,
+          inserted_at: old,
+          updated_at: old
+        }
+      end
+
+    assert {100, _} = Repo.insert_all(Asset, live)
+    {:ok, asset, []} = upload(c, ["reclaim-#{System.unique_integer([:positive])}"])
+    :ok = ForgeReleases.delete_asset(c.owner, c.owner.username, c.repository.slug, asset.id, %{})
+
+    :ok = ForgeReleases.Assets.collect_garbage()
+    key = asset.storage_key
+    assert %AssetBlob{state: :candidate} = Repo.get!(AssetBlob, key)
+    assert {:ok, _} = ForgeBlobs.stat(key)
+
+    Repo.update_all(from(b in AssetBlob, where: b.storage_key == ^key),
+      set: [gc_after: DateTime.add(now, -1)]
+    )
+
+    :ok = ForgeReleases.Assets.collect_garbage()
+    assert Repo.get!(AssetBlob, key).state == :absent
+    assert {:error, :not_found} = ForgeBlobs.stat(key)
+    assert Repo.aggregate(from(b in AssetBlob, where: b.state == :ready), :count) == 100
+    assert Repo.aggregate(from(b in AssetBlob, where: b.gc_after == ^future), :count) == 100
+  end
+
   test "CAS success followed by SQL failure recovers twice without duplicate metadata", c do
     options = [test_after_commit: fn -> {:error, :injected_sql_failure} end]
     assert {:error, :injected_sql_failure, []} = upload(c, ["recover"], %{}, options)

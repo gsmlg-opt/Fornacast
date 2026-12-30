@@ -8,6 +8,15 @@ defmodule FornacastAPI.Serializers.V2026_03_10.Pull do
     owner = Keyword.fetch!(opts, :owner)
     repo = Keyword.fetch!(opts, :repo)
     view = Keyword.fetch!(opts, :repository_view)
+    stats = Keyword.get(opts, :statistics, %{})
+    # Use the same OIDs as the comparison, including a historical merge.
+    pull =
+      if pull.analysis && pull.analysis.merge_base_oid do
+        %{pull | base_sha: pull.analysis.base_oid, head_sha: pull.analysis.head_oid}
+      else
+        pull
+      end
+
     issue = pull.issue
     url = URL.pull(owner, repo, issue.number)
     issue_url = URL.issue(owner, repo, issue.number)
@@ -22,20 +31,20 @@ defmodule FornacastAPI.Serializers.V2026_03_10.Pull do
 
     %{
       _links: links(owner, repo, issue.number, pull.head_sha),
-      additions: 0,
+      additions: stats[:additions],
       assignees: assignees,
       author_association: issue.author_association,
       auto_merge: nil,
       base: branch(owner, pull.base_ref, pull.base_sha, repository, owner_user),
       body: issue.body,
-      changed_files: 0,
+      changed_files: stats[:changed_files],
       closed_at: timestamp(issue.closed_at),
       comments: issue.comment_count,
       comments_url: issue_url <> "/comments",
-      commits: 0,
+      commits: stats[:commits],
       commits_url: URL.pull_commits(owner, repo, issue.number),
       created_at: timestamp(issue.inserted_at),
-      deletions: 0,
+      deletions: stats[:deletions],
       diff_url: url,
       draft: pull.draft,
       head: head_branch(pull, opts),
