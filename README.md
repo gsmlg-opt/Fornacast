@@ -617,6 +617,11 @@ The first visit to a fresh instance serves an unauthenticated setup page that cr
 
 ## Storage And Backup
 
+Operators can [check shared storage](docs/deployment.md#check-shared-storage)
+and [rehearse a paired recovery](docs/deployment.md#rehearse-recovery-with-disposable-data)
+using isolated databases and fresh data directories. The repository includes
+a [repeatable cache benchmark](docs/deployment.md#repository-cache-benchmark).
+
 Fornacast stores authoritative domain state in PostgreSQL. The `postgres-data`
 volume stores the PostgreSQL domain database. The separate `fornacast-data`
 volume stores Git repositories, SSH material, LocalCAS release assets,

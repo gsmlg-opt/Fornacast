@@ -123,7 +123,8 @@ defmodule FornacastWeb.OrganizationPATSettingsHTML do
         <summary>Unresolved GitHub metadata conflicts (up to 100)</summary>
         <ul class="mt-2 grid gap-1">
           <li :for={conflict <- @run["metadata_conflicts"]}>
-            <strong>{conflict["repository"]}</strong> · {conflict["kind"]}
+            <strong>{conflict["repository"]}</strong>
+            · {conflict["kind"]}
             {if conflict["github_number"],
               do: "##{conflict["github_number"]}",
               else: "ID #{conflict["github_id"]}"} · {conflict["reason"]}

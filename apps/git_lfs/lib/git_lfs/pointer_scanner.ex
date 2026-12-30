@@ -139,17 +139,36 @@ defmodule GitLFS.PointerScanner do
         |> order_by([work], asc: work.id)
         |> limit(^limit)
         |> lock("FOR UPDATE SKIP LOCKED")
+        |> select([work], work.id)
         |> Repo.all()
-        |> Enum.map(fn work ->
-          work
-          |> WorkItem.claim_changeset(owner, expires_at)
-          |> update!()
-        end)
+        |> claim_locked_page!(scan.id, owner, expires_at, now)
       end)
     end
   end
 
   def claim_work(_scan, _owner, _options), do: {:error, :invalid_request}
+
+  defp claim_locked_page!([], _, _, _, _), do: []
+
+  # The ordered selector holds every row lock until the transaction commits.
+  # Issue one UPDATE per page and restore the order lost by RETURNING.
+  defp claim_locked_page!(ids, scan_id, owner, expires_at, now) do
+    query = from w in WorkItem, where: w.scan_id == ^scan_id and w.id in ^ids, select: w
+
+    {count, rows} =
+      Repo.update_all(query,
+        set: [
+          state: :processing,
+          lease_owner: owner,
+          lease_expires_at: expires_at,
+          updated_at: now
+        ],
+        inc: [attempt_count: 1]
+      )
+
+    if count != length(ids), do: Repo.rollback(:stale_work)
+    Enum.sort_by(rows, & &1.id)
+  end
 
   @doc "Reads a bounded expansion from this scan's frozen repository generation."
   def cached_expansion(%Scan{} = scan, %WorkItem{} = work)

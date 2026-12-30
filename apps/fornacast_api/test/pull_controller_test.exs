@@ -696,7 +696,7 @@ defmodule FornacastAPI.PullControllerTest do
     protection = root <> "/branches/main/protection"
     rule = %{"required_pull_request_reviews" => %{"required_approving_review_count" => 1}}
 
-    for version <- @versions do
+    for {version, n} <- Enum.with_index(@versions, 1) do
       conn = api_conn(secret, version)
 
       assert %{"enforce_admins" => %{"enabled" => true}} =
@@ -714,6 +714,9 @@ defmodule FornacastAPI.PullControllerTest do
 
       assert %{"line" => 1} =
                post_json(conn, root <> "/pulls/8/comments", attrs) |> json_response(201)
+
+      assert [%{"review_comments" => ^n}] = get(conn, root <> "/pulls") |> json_response(200)
+      assert %{"review_comments" => ^n} = get(conn, root <> "/pulls/8") |> json_response(200)
 
       assert [%{"state" => "COMMENTED"} | _] =
                get(conn, root <> "/pulls/8/reviews") |> json_response(200)

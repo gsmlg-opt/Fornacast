@@ -17,6 +17,7 @@ defmodule GitCore.RepositoryReadModelTest do
         {GitCore.Commit,
          [
            :oid,
+           :tree_oid,
            :title,
            :message,
            :author_name,

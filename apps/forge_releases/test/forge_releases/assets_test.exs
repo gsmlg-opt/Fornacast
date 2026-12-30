@@ -2,7 +2,7 @@ defmodule ForgeReleases.AssetsTest do
   use ExUnit.Case, async: false
   import ForgeReleases.Fixtures
   import Ecto.Query
-  alias ForgeReleases.{Asset, AssetBlob, AssetOperation}
+  alias ForgeReleases.{Asset, AssetBlob, AssetOperation, StorageMaintenance}
   alias Fornacast.Repo
 
   setup do
@@ -204,6 +204,39 @@ defmodule ForgeReleases.AssetsTest do
 
     assert {:error, :not_found} =
              ForgeReleases.open_asset(nil, c.owner.username, c.repository.slug, asset.id)
+  end
+
+  test "storage verification pages shared, LFS-only and missing bytes without mutating them", c do
+    shared = "shared-#{System.unique_integer([:positive])}"
+    lfs = "lfs-only-#{System.unique_integer([:positive])}"
+    {:ok, asset, []} = upload(c, [shared])
+
+    for payload <- [shared, lfs] do
+      key = Base.encode16(:crypto.hash(:sha256, payload), case: :lower)
+      on_exit(fn -> ForgeBlobs.delete(key) end)
+      {:ok, reservation} = GitLFS.reserve_upload(c.repository, key, byte_size(payload))
+      reader = fn _, _ -> {:ok, payload, nil} end
+      {:ok, staged, nil} = GitLFS.stage_upload(reservation, reader, nil)
+      {:ok, _} = GitLFS.commit_upload(staged)
+    end
+
+    missing = String.duplicate("f", 64)
+    Repo.insert!(%AssetBlob{storage_key: missing, state: :ready, size: 12})
+    assert %{lfs: %{objects: 2, bytes: bytes}} = StorageMaintenance.inventory()
+    assert bytes == byte_size(lfs) + byte_size(shared)
+
+    assert {:ok, %{verified: 2, findings: [], next_cursor: cursor}} =
+             StorageMaintenance.verify_page(nil, 2)
+
+    assert is_binary(cursor)
+
+    assert {:ok, %{verified: 0, findings: [{^missing, :not_found}], next_cursor: nil}} =
+             StorageMaintenance.verify_page(cursor, 2)
+
+    assert Repo.get!(AssetBlob, missing).state == :ready
+    assert :ok = ForgeBlobs.verify(asset.storage_key)
+    assert {:error, :invalid_limit} = StorageMaintenance.verify_page(nil, 101)
+    assert {:error, :invalid_cursor} = StorageMaintenance.verify_page("bad-cursor")
   end
 
   test "immutable published releases reject asset and metadata mutations", c do

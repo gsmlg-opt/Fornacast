@@ -78,7 +78,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential curl git libssl-dev openssh-client openssl pkg-config
+          sudo apt-get install -y --no-install-recommends build-essential curl git git-lfs libssl-dev openssh-client openssl pkg-config
 
       - name: Setup Rust
         if: github.event_name == 'pull_request'
@@ -465,6 +465,7 @@ jobs:
           docker compose exec -T app /app/bin/release_asset_storage_smoke /app verify
           GIT_SSH_COMMAND="ssh -F /dev/null -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${GITHUB_WORKSPACE}/compose-e2e/known_hosts -i ${GITHUB_WORKSPACE}/compose-e2e/id_ed25519" \
             git -C compose-e2e/compose-demo ls-remote origin refs/heads/main
+          scripts/compose_recovery_drill.sh
 
       - name: Stop release
         if: always()

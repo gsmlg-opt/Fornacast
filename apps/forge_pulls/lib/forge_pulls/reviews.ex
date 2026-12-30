@@ -288,15 +288,19 @@ defmodule ForgePulls.Reviews do
 
   defp on_diff?(_, _), do: false
 
-  def comment_count(pull_id) do
-    Repo.aggregate(
-      from(c in ReviewComment,
-        join: r in Review,
+  @doc "Returns inline comment counts for one authorized pull page in a single query."
+  def comment_counts([]), do: %{}
+
+  def comment_counts(pull_ids) when is_list(pull_ids) do
+    Repo.all(
+      from r in Review,
+        join: c in ReviewComment,
         on: c.review_id == r.id,
-        where: r.pull_request_id == ^pull_id
-      ),
-      :count
+        where: r.pull_request_id in ^pull_ids,
+        group_by: r.pull_request_id,
+        select: {r.pull_request_id, count(c.id)}
     )
+    |> Map.new()
   end
 
   def allow_merge(repository, id, base_ref, head) do

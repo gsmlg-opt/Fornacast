@@ -11,6 +11,7 @@ defmodule GitCore.Cache do
   defmodule State do
     @moduledoc false
     defstruct table: nil,
+              recency: nil,
               clock: nil,
               max_entries: nil,
               max_bytes: nil,
@@ -62,11 +63,10 @@ defmodule GitCore.Cache do
       idle_expiration_ms
     )
 
-    table = :ets.new(__MODULE__, [:set, :private])
-
     {:ok,
      %State{
-       table: table,
+       table: :ets.new(__MODULE__, [:set, :private]),
+       recency: :ets.new(__MODULE__, [:ordered_set, :private]),
        clock: clock,
        max_entries: max_entries,
        max_bytes: max_bytes,
@@ -81,9 +81,11 @@ defmodule GitCore.Cache do
     state = purge_expired(state, now)
 
     case :ets.lookup(state.table, key) do
-      [{^key, value, size, _sequence, _last_access_at}] ->
+      [{^key, value, _size, previous}] ->
         sequence = state.next_sequence
-        true = :ets.insert(state.table, {key, value, size, sequence, now})
+        true = :ets.update_element(state.table, key, {4, sequence})
+        true = :ets.delete(state.recency, previous)
+        true = :ets.insert(state.recency, {sequence, now, key})
         {:reply, {:hit, value}, %{state | next_sequence: sequence + 1}}
 
       [] ->
@@ -108,9 +110,10 @@ defmodule GitCore.Cache do
 
   def handle_call({:invalidate_repository, repository_path}, _from, state) do
     state =
-      Enum.reduce(:ets.tab2list(state.table), state, fn
-        {key, _value, _size, _sequence, _last_access_at}, state ->
-          if repository_key?(key, repository_path), do: remove_existing(state, key), else: state
+      state.table
+      |> :ets.select([{{:"$1", :_, :_, :_}, [], [:"$1"]}])
+      |> Enum.reduce(state, fn key, state ->
+        if repository_key?(key, repository_path), do: remove_existing(state, key), else: state
       end)
 
     {:reply, :ok, state}
@@ -151,7 +154,8 @@ defmodule GitCore.Cache do
       state
     else
       sequence = state.next_sequence
-      true = :ets.insert(state.table, {key, value, size, sequence, now})
+      true = :ets.insert(state.table, {key, value, size, sequence})
+      true = :ets.insert(state.recency, {sequence, now, key})
 
       state
       |> Map.put(:count, state.count + 1)
@@ -162,24 +166,28 @@ defmodule GitCore.Cache do
   end
 
   defp remove_existing(state, key) do
-    case :ets.take(state.table, key) do
-      [{^key, _value, size, _sequence, _last_access_at}] ->
-        %{state | count: state.count - 1, used_bytes: state.used_bytes - size}
-
-      [] ->
+    case :ets.lookup_element(state.table, key, 4, nil) do
+      nil ->
         state
+
+      sequence ->
+        size = :ets.lookup_element(state.table, key, 3)
+        true = :ets.delete(state.recency, sequence)
+        true = :ets.delete(state.table, key)
+        %{state | count: state.count - 1, used_bytes: state.used_bytes - size}
     end
   end
 
+  # Monotonic access times follow sequence order, including equal timestamps.
+  # Stop at the first live key without copying cached tree or diff values.
   defp purge_expired(state, now) do
-    Enum.reduce(:ets.tab2list(state.table), state, fn
-      {key, _value, _size, _sequence, last_access_at}, state ->
-        if now - last_access_at >= state.idle_expiration_ms do
-          remove_existing(state, key)
-        else
-          state
-        end
-    end)
+    case :ets.first_lookup(state.recency) do
+      {_, [{_, accessed_at, key}]} when now - accessed_at >= state.idle_expiration_ms ->
+        state |> remove_existing(key) |> purge_expired(now)
+
+      _ ->
+        state
+    end
   end
 
   defp evict_until_within_bounds(state)
@@ -187,10 +195,7 @@ defmodule GitCore.Cache do
        do: state
 
   defp evict_until_within_bounds(state) do
-    {key, _value, _size, _sequence, _last_access_at} =
-      state.table
-      |> :ets.tab2list()
-      |> Enum.min_by(&elem(&1, 3))
+    {_, [{_, _, key}]} = :ets.first_lookup(state.recency)
 
     state
     |> remove_existing(key)

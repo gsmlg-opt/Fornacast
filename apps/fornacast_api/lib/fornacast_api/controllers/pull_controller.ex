@@ -35,7 +35,10 @@ defmodule FornacastAPI.PullController do
          {:ok, filters} <- list_filters(conn.query_params),
          {:ok, page} <- ForgePulls.list_pull_requests(repository, actor, filters) do
       deadline = System.monotonic_time(:millisecond) + 5_000
-      body = Enum.map(page.entries, &render_pull(conn, &1, owner, repo, actor, view, deadline))
+      counts = ForgePulls.Reviews.comment_counts(Enum.map(page.entries, & &1.id))
+
+      body =
+        Enum.map(page.entries, &render_pull(conn, &1, owner, repo, actor, view, deadline, counts))
 
       Response.paginated(conn, 200, body, page,
         url: request_path_with_query(conn),
@@ -231,18 +234,23 @@ defmodule FornacastAPI.PullController do
   defp authorized_repository(actor, owner, repo),
     do: ForgeRepos.fetch_authorized_repository(actor, owner, repo, :repository_read)
 
-  defp render_pull(
-         conn,
-         pull,
-         owner,
-         repo,
-         actor,
-         view,
-         deadline \\ System.monotonic_time(:millisecond) + 5_000
-       ) do
+  defp render_pull(conn, pull, owner, repo, actor, view) do
+    render_pull(
+      conn,
+      pull,
+      owner,
+      repo,
+      actor,
+      view,
+      System.monotonic_time(:millisecond) + 5_000,
+      ForgePulls.Reviews.comment_counts([pull.id])
+    )
+  end
+
+  defp render_pull(conn, pull, owner, repo, actor, view, deadline, counts) do
     stats =
       ForgePulls.comparison_statistics(view.repository, pull, actor, deadline)
-      |> Map.put(:review_comments, ForgePulls.Reviews.comment_count(pull.id))
+      |> Map.put(:review_comments, Map.get(counts, pull.id, 0))
 
     Serializer.render(conn.assigns.api_version, :pull, pull,
       owner: owner,

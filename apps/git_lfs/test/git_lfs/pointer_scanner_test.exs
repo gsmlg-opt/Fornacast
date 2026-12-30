@@ -88,6 +88,15 @@ defmodule GitLFS.PointerScannerTest do
 
       assert length(lookups) == 1
       assert length(inserts) == 1
+
+      assert {:ok, page} = PointerScanner.claim_work(scan, "batch", limit: 100)
+      assert length(page) == 100
+      assert Enum.map(page, & &1.id) == Enum.sort(Enum.map(page, & &1.id))
+      assert Enum.all?(page, &(&1.attempt_count == 1 and &1.lease_owner == "batch"))
+      queries = collect_queries(reference)
+      assert Enum.count(queries, &String.starts_with?(&1, "UPDATE")) == 1
+      assert Enum.count(queries, &String.contains?(&1, "FOR UPDATE SKIP LOCKED")) == 1
+      assert {:ok, []} = PointerScanner.claim_work(scan, "other-worker")
     after
       :telemetry.detach(handler)
     end

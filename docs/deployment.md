@@ -13,7 +13,7 @@ Fornacast has distinct storage roles:
   including accounts, repositories, authorization, imports, releases, and
   audit state, Styx job delivery state and synchronization progress.
 - `fornacast-data` is mounted at `/data` and contains bare Git repositories,
-  SSH state, staging data, LocalCAS release-asset bytes and metadata, and
+  SSH state, staging data, LocalCAS release-asset and Git LFS bytes and metadata, and
   Concord's embedded Turso/VSR configuration store.
 - A remote Concord/Turso configuration store, when configured, remains outside
   both Compose volumes.
@@ -227,6 +227,72 @@ normal boot-time migrations.
 If restore fails after writers stop, they remain stopped. Repair or replace the
 recovery set and inspect any reported recovery lock before manually restarting
 services. Never combine a dump and archive from different maintenance windows.
+
+## Check shared storage
+
+Use the running release's RPC interface to inspect release and LFS inventory
+and free space. Only the operator running the command sees the digest report.
+
+```sh
+docker compose exec -T app /app/bin/fornacast rpc \
+  'IO.inspect(ForgeReleases.StorageMaintenance.inventory())'
+docker compose exec -T app /app/bin/fornacast rpc \
+  'IO.inspect(ForgeReleases.StorageMaintenance.verify_page(nil, 25), limit: :infinity)'
+```
+
+Inventory reports logical bytes per ledger. A digest shared by a release and
+LFS appears in both totals. A release tombstone can retain the original size
+even after reclamation. Check the reported filesystem capacity for available
+space and inodes.
+
+Verification reads each distinct ready digest once per pass and checks size
+and content under the same lock as publication and reclamation. It leaves
+bytes and database state unchanged. Pass the last `next_cursor` string as the
+first argument until it is `nil`. Pages accept 1–100 keys. Use smaller pages
+for large files. A key withdrawn before its lock was acquired is counted as
+skipped. New keys behind a live cursor are checked on the next pass. Use a
+restored copy without writers for a consistent audit.
+
+If a page reports missing or mismatched objects, preserve both stores and
+check the same digests in a known good paired backup. For transient storage
+errors, restore availability and rerun that page. Never unlink a shared CAS
+file directly. Automatic release maintenance checks active assets, unfinished
+uploads and LFS inventory before scheduling reclamation and checks them again
+under the digest lock. This audit covers the ready SQL inventory. It does
+not discover untracked files on disk.
+
+## Rehearse recovery with disposable data
+
+For a local drill, use a test PostgreSQL 17 server with permission to create
+databases, matching PostgreSQL client tools, Git, OpenSSL, tar and sha256sum.
+Set `PGHOST` to the local socket directory or loopback. Set the other PG
+connection variables for that test server.
+
+```sh
+MIX_ENV=test mix compile
+scripts/local_recovery_drill.sh
+```
+
+The drill creates two randomly named databases and private data directories.
+It writes a Git branch, tag, LFS object, release asset and Concord marker.
+After the writer VM exits, it takes a paired dump and archive, checks their
+hashes and restores into the second database and directory. A fresh VM checks
+the original ref, `git fsck`, the marker and both payloads. Cleanup drops only
+databases created during that run.
+
+The Compose E2E job also exercises the actual backup and destructive restore
+scripts in its disposable project. It verifies that post-backup changes are
+gone, clones over SSH and downloads the LFS object with Git LFS. Rehearse
+your own backups in a separate deployment with matching secrets before
+relying on them.
+
+## Repository cache benchmark
+
+Run `elixir -r apps/git_core/lib/git_core/cache.ex scripts/bench_repository_cache.exs`
+on the same host before and after cache changes. It reports median and p95
+microseconds across 200 cache hits at 16, 128 and 512 populated tree pages.
+Each synthetic page holds 32 entries. Use separate client measurements for
+end-to-end Git transfer and checkout times.
 
 ## External PostgreSQL
 
