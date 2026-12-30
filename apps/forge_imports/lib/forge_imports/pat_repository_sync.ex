@@ -1,6 +1,7 @@
 defmodule ForgeImports.PatRepositorySync do
   @moduledoc "PAT-backed, inbound Git synchronization for an already bound repository."
 
+  import Ecto.Query
   alias ForgeAccounts.{GitHubCredential, GitHubIdentity, User}
   alias ForgeGitHub.LFS.TransferCoordinator
   alias ForgeMirrors.{PatConfiguration, PatSettings}
@@ -30,7 +31,8 @@ defmodule ForgeImports.PatRepositorySync do
       when is_binary(source_full_name) and is_list(opts) do
     with {:ok, options} <- options(opts),
          [remote_owner, remote_repository] <- String.split(source_full_name, "/"),
-         true <- String.downcase(remote_owner) == config.github_organization,
+         true <-
+           ForgeImports.PatSyncProgress.same_login?(remote_owner, config.github_organization),
          {:ok, _identity, initial_credential} <- credential(owner, config),
          initial_authorize <-
            authorization(owner, config, repository, initial_credential, options),
@@ -84,15 +86,16 @@ defmodule ForgeImports.PatRepositorySync do
       ) do
     with {:ok, options} <- options(opts),
          [remote_owner, remote_repository] <- String.split(source_full_name, "/"),
-         true <- String.downcase(remote_owner) == config.github_organization,
+         true <-
+           ForgeImports.PatSyncProgress.same_login?(remote_owner, config.github_organization),
          {:ok, scope} <-
            ForgeImports.OrganizationExecution.authorize(execution, allow_terminal: true),
-         :ok <- legacy_writer(config.id, repository.id) do
+         :ok <- writer(config.id, repository.id, options) do
       authorize = fn ->
         with :ok <- options.authorize.(),
              {:ok, _} <-
                ForgeImports.OrganizationExecution.authorize(execution, allow_terminal: true),
-             :ok <- legacy_writer(config.id, repository.id),
+             :ok <- writer(config.id, repository.id, options),
              {:ok, current} <- ForgeRepos.fetch_live_repository(repository.id),
              true <-
                current.owner_user_id == execution.organization_id and
@@ -165,6 +168,43 @@ defmodule ForgeImports.PatRepositorySync do
   defp with_source_credential(scope, callback, opts),
     do: ForgeImports.OrganizationGitHubConnection.with_credential(scope, callback, opts)
 
+  # The permanent mirror remains the only Git writer. After it confirms the
+  # operation, consume its confirmed refs for a separate inbound metadata pass.
+  defp synchronize(
+         request,
+         token,
+         _owner,
+         repository,
+         _config,
+         credential,
+         authorize,
+         %{mirror_id: id} = options
+       )
+       when is_integer(id) do
+    with :ok <- authorize.(),
+         :ok <- verify_source(request, token, credential, options) do
+      refs =
+        Repo.all(
+          from r in ForgeMirrors.MirrorRefState,
+            where:
+              r.repository_mirror_id == ^id and r.state == :confirmed and
+                r.confirmed_oid == r.last_local_oid and r.confirmed_oid == r.last_remote_oid,
+            select: {r.ref_name, r.confirmed_oid, r.lock_version}
+        )
+
+      metadata(
+        request,
+        token,
+        repository,
+        credential,
+        authorize,
+        options,
+        Map.new(refs, fn {name, oid, _} -> {name, oid} end),
+        Map.new(refs, fn {name, _, version} -> {name, version} end)
+      )
+    end
+  end
+
   defp synchronize(request, token, owner, repository, config, credential, authorize, options) do
     namespace = "pat-sync-#{config.id}"
 
@@ -186,9 +226,43 @@ defmodule ForgeImports.PatRepositorySync do
              options
            ),
          :ok <- authorize.(),
-         :ok <- verify_public_source(request, token, credential, options) do
-      apply_updates(owner, repository, updates, authorize)
+         :ok <- verify_public_source(request, token, credential, options),
+         :ok <- apply_updates(owner, repository, updates, authorize) do
+      metadata(
+        request,
+        token,
+        repository,
+        credential,
+        authorize,
+        options,
+        Map.new(observations, &{&1.ref, &1.oid}),
+        %{}
+      )
     end
+  end
+
+  defp metadata(_, _, _, _, _, %{sync_run_id: nil}, _, _), do: :ok
+
+  defp metadata(request, token, repository, credential, authorize, options, refs, versions) do
+    gate = Map.get(credential, :gate_key, {:saved_credential, Map.get(credential, :id)})
+    client_options = Keyword.put(options.client_options, :gate_key, gate)
+
+    context = %{
+      repository: repository,
+      github_repository_id: options.github_repository_id,
+      run_id: options.sync_run_id,
+      owner: request.owner,
+      name: request.repository,
+      refs: refs,
+      versions: versions,
+      mirror_id: options.mirror_id,
+      authorize: authorize,
+      verify: fn ->
+        with :ok <- authorize.(), do: verify_source(request, token, credential, options)
+      end
+    }
+
+    ForgeImports.GitHub.MetadataSync.run(context, token, client_options)
   end
 
   defp verify_public_source(request, :public, credential, options),
@@ -498,7 +572,7 @@ defmodule ForgeImports.PatRepositorySync do
   defp authorization(owner, config, repository, credential, options) do
     fn ->
       with :ok <- options.authorize.(),
-           :ok <- legacy_writer(config.id, repository.id),
+           :ok <- writer(config.id, repository.id, options),
            {:ok, %{config: current}} <- PatSettings.view(owner, config.organization_id),
            true <-
              current.id == config.id and current.owner_user_id == owner.id and
@@ -522,11 +596,22 @@ defmodule ForgeImports.PatRepositorySync do
     end
   end
 
-  defp legacy_writer(configuration_id, repository_id) do
+  defp writer(configuration_id, repository_id, options) do
     case ForgeMirrors.pat_repository_handoff(configuration_id, repository_id) do
-      {:ok, :legacy} -> :ok
-      {:ok, {:mirror, _binding}} -> {:error, :mirror_managed}
-      {:error, reason} -> {:error, reason}
+      {:ok, :legacy} when is_nil(options.mirror_id) ->
+        :ok
+
+      {:ok, {:mirror, binding}}
+      when binding.id == options.mirror_id and
+             binding.github_repository_id == options.github_repository_id and
+             binding.state == :active ->
+        :ok
+
+      {:ok, _} ->
+        {:error, :mirror_managed}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -592,6 +677,8 @@ defmodule ForgeImports.PatRepositorySync do
   defp options(opts) do
     keys = [
       :authorize,
+      :sync_run_id,
+      :mirror_id,
       :github_repository_id,
       :lookup_repository,
       :fetch_refs,
@@ -602,18 +689,28 @@ defmodule ForgeImports.PatRepositorySync do
     ]
 
     if Keyword.keyword?(opts) and Enum.all?(Keyword.keys(opts), &(&1 in keys)) and
-         (@allow_test_options or Keyword.keys(opts) -- [:authorize, :github_repository_id] == []) do
+         (@allow_test_options or
+            Keyword.keys(opts) -- [:authorize, :github_repository_id, :sync_run_id, :mirror_id] ==
+              []) do
+      run_id = Keyword.get(opts, :sync_run_id)
+      mirror_id = Keyword.get(opts, :mirror_id)
       fetch = Keyword.get(opts, :fetch_refs)
       authorize = Keyword.get(opts, :authorize, fn -> :ok end)
       github_repository_id = Keyword.get(opts, :github_repository_id)
       lookup = Keyword.get(opts, :lookup_repository, &ForgeGitHub.Client.repository/4)
 
-      if is_function(authorize, 0) and (is_nil(fetch) or is_function(fetch, 3)) and
+      if (is_nil(run_id) or
+            (is_integer(run_id) and run_id > 0 and Keyword.has_key?(opts, :authorize))) and
+           (is_nil(mirror_id) or (is_integer(mirror_id) and mirror_id > 0 and not is_nil(run_id))) and
+           is_function(authorize, 0) and (is_nil(fetch) or is_function(fetch, 3)) and
            is_function(lookup, 4) and is_integer(github_repository_id) and
            github_repository_id > 0 do
         {:ok,
          %{
            authorize: authorize,
+           sync_run_id: run_id,
+           mirror_id: mirror_id,
+           client_options: Keyword.get(opts, :client_options, []),
            github_repository_id: github_repository_id,
            lookup_repository: lookup,
            lfs_transfer_options: Keyword.get(opts, :lfs_transfer_options, []),

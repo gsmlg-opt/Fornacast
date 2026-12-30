@@ -28,10 +28,11 @@ defmodule ForgeImports.SyncJobs.PatRepositoryWorker do
         {:cancel, :sync_deadline_exceeded}
 
       true ->
-        Execution.result(
-          job,
-          ForgeImports.PatSyncWorker.perform_repository(id, Execution.options(:update))
-        )
+        case ForgeImports.PatSyncWorker.perform_repository(id, Execution.options(:update)) do
+          # The domain row is terminal. Retrying a delivered conflict cannot resolve it.
+          {:error, :metadata_conflict} -> :ok
+          result -> Execution.result(job, result)
+        end
     end
   end
 end

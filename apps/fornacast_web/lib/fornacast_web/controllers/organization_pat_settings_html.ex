@@ -119,6 +119,17 @@ defmodule FornacastWeb.OrganizationPATSettingsHTML do
           </table>
         </div>
       </details>
+      <details :if={(@run["metadata_conflicts"] || []) != []} open>
+        <summary>Unresolved GitHub metadata conflicts (up to 100)</summary>
+        <ul class="mt-2 grid gap-1">
+          <li :for={conflict <- @run["metadata_conflicts"]}>
+            <strong>{conflict["repository"]}</strong> · {conflict["kind"]}
+            {if conflict["github_number"],
+              do: "##{conflict["github_number"]}",
+              else: "ID #{conflict["github_id"]}"} · {conflict["reason"]}
+          </li>
+        </ul>
+      </details>
       <div class="flex gap-3" data-pat-sync-actions>
         <.dm_link href={run_path(@organization, @run)} class="text-primary">View task #{@run["id"]}</.dm_link>
         <.dm_link href={base(@organization) <> "/runs"} class="text-primary">Synchronization history</.dm_link>
@@ -139,6 +150,13 @@ defmodule FornacastWeb.OrganizationPATSettingsHTML do
     do: "Metadata: #{progress["completed"]} checkpoints saved."
 
   defp sync_progress_message(_), do: ""
+
+  defp sync_failure_message("metadata_conflict"),
+    do:
+      "Git and LFS completed. Review metadata conflicts, reconcile the affected fields and sync again."
+
+  defp sync_failure_message("recovery_pending"),
+    do: "A previous import is awaiting recovery. Its staged data has been retained."
 
   defp sync_failure_message("repository_conflict"),
     do: "Existing repository conflicts with this GitHub source."

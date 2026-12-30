@@ -369,7 +369,10 @@ defmodule FornacastWeb.OrganizationPATSettingsTest do
     assert html =~ "Waiting for repository discovery"
     assert html =~ ~s(data-pat-sync-poll="true")
     assert html =~ c.path <> "/runs/#{run.id}/status"
-    assert html =~ "Existing repositories refresh Git references and LFS only"
+
+    assert html =~
+             "Existing repositories refresh Git references, LFS, issues, pull requests and release metadata"
+
     refute html =~ "stale_cache"
 
     for suffix <- ["/legacy", "/repositories"] do
@@ -436,6 +439,50 @@ defmodule FornacastWeb.OrganizationPATSettingsTest do
     assert view["succeeded"] == 0
     assert view["terminal"] == false
     assert hd(view["repositories"])["execution_state"] == "completed"
+  end
+
+  test "metadata conflicts appear in the run page and polling response only for the owner", c do
+    config = configuration(c)
+
+    run =
+      task(config, c, "failed", %{
+        "repositories" => [
+          %{
+            "source_full_name" => "source-org/bound",
+            "mode" => "update",
+            "status" => "failed",
+            "error" => "metadata_conflict"
+          }
+        ]
+      })
+
+    {:ok, repository} = ForgeRepos.create_repository(c.org, %{name: "bound", slug: "bound"})
+
+    Repo.insert!(%ForgeImports.GitHub.MetadataState{
+      repository_id: repository.id,
+      github_repository_id: 88,
+      kind: :issue,
+      github_id: 99,
+      github_number: 42,
+      conflict: "local_change",
+      sync_run_id: run.id
+    })
+
+    path = c.path <> "/runs/#{run.id}"
+    html = request(c.owner) |> get(path) |> html_response(200)
+    assert html =~ "Review metadata conflicts"
+    assert html =~ "Unresolved GitHub metadata conflicts"
+    assert html =~ "local_change"
+    assert html =~ "#42"
+
+    status =
+      request(c.owner)
+      |> Plug.Conn.put_req_header("accept", "application/json")
+      |> get(path <> "/status")
+      |> json_response(200)
+
+    assert status["html"] =~ "local_change"
+    assert request(c.outsider) |> get(path) |> response(404)
   end
 
   test "terminal task and history remain visible and credential-free", c do

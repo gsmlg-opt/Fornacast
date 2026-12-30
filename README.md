@@ -94,9 +94,11 @@ execution phase/version markers, never credentials or source payloads.
 
 New repositories use the existing import pipeline, including Git history, LFS,
 repository metadata, and supported issues, pull requests, releases and release
-assets. Existing repositories refresh Git branches, tags and their reachable
-LFS objects; their issues, pull requests, releases and assets are not refreshed
-by this action. Existing repositories must have a verified import binding to
+assets. Existing repositories refresh Git branches, tags, their reachable
+LFS objects and the core metadata of issues, pull requests and releases.
+Local edits surface as conflicts. Refresh leaves attachments, review threads,
+comments, labels and assignees alone. See [organization metadata sync](docs/organization-metadata-sync.md).
+Existing repositories must have a verified import binding to
 the immutable GitHub repository ID. Name collisions, divergent branches and
 changed tags are reported as failures while other repositories continue.
 Local branches and tags are retained when GitHub deletes them.

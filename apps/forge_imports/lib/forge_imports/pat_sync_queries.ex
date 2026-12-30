@@ -151,8 +151,33 @@ defmodule ForgeImports.PatSyncQueries do
       "succeeded" => Enum.count(rows, &(&1["status"] == "succeeded")),
       "failed" => Enum.count(rows, &(&1["status"] == "failed")),
       "pending" => Enum.count(rows, &(&1["status"] not in ["succeeded", "failed"])),
-      "repositories" => rows
+      "repositories" => rows,
+      "metadata_conflicts" => metadata_conflicts(run)
     }
+  end
+
+  defp metadata_conflicts(run) do
+    Repo.all(
+      from m in ForgeImports.GitHub.MetadataState,
+        join: repository in ForgeRepos.Repository,
+        on: repository.id == m.repository_id,
+        where:
+          m.sync_run_id == ^run.id and not is_nil(m.conflict) and
+            repository.owner_user_id == ^run.organization_id and is_nil(repository.deleted_at),
+        order_by: [asc: m.repository_id, asc: m.kind, asc: m.github_id],
+        limit: 100,
+        select: {m, repository.slug}
+    )
+    |> Enum.map(fn {m, slug} ->
+      %{
+        "repository_id" => m.repository_id,
+        "repository" => safe(slug, 100),
+        "kind" => to_string(m.kind),
+        "github_id" => m.github_id,
+        "github_number" => m.github_number,
+        "reason" => code(m.conflict)
+      }
+    end)
   end
 
   defp row(data, item, snapshots, result, delivery) do

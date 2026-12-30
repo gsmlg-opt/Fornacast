@@ -11,7 +11,7 @@
       <.task_report organization={@organization} run={@run} />
     </.dm_card>
     <.dm_alert id="pat-sync-capabilities" variant="info" outlined>
-      New repositories import Git history, LFS, issues, pull requests, releases and release assets. Existing repositories refresh Git references and LFS only; their existing metadata is not refreshed. Local references are retained when they conflict.
+      New repositories import Git history, LFS, issues, pull requests, releases and release assets. Existing repositories refresh Git references, LFS, issues, pull requests and release metadata. Release assets are imported once. Local changes are retained on conflict.
     </.dm_alert>
   </section>
 </OrganizationSettingsComponents.organization_settings_layout>

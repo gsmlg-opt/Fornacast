@@ -657,7 +657,11 @@ defmodule ForgeImports.PatSyncWorker do
           config,
           repository,
           row.data["source_full_name"],
-          [github_repository_id: row.data["github_repository_id"], authorize: authorize] ++
+          [
+            github_repository_id: row.data["github_repository_id"],
+            authorize: authorize,
+            sync_run_id: job.id
+          ] ++
             test_options(opts, :repository_options)
         )
       else
@@ -666,7 +670,13 @@ defmodule ForgeImports.PatSyncWorker do
       end
 
     now = DateTime.utc_now(:second)
-    state = if result == :ok, do: "succeeded", else: "pending"
+
+    state =
+      case result do
+        :ok -> "succeeded"
+        {:error, :metadata_conflict} -> "failed"
+        _ -> "pending"
+      end
 
     data =
       Map.merge(row.data, %{
@@ -688,7 +698,7 @@ defmodule ForgeImports.PatSyncWorker do
                  lease_owner: nil,
                  lease_expires_at: nil,
                  updated_at: now,
-                 finished_at: if(state == "succeeded", do: now)
+                 finished_at: if(state in ["succeeded", "failed"], do: now)
                ]
              ) do
           {1, _} ->
@@ -711,7 +721,7 @@ defmodule ForgeImports.PatSyncWorker do
         :legacy ->
           sync.(owner, config, repository, source_full_name, options)
 
-        {:mirror, _binding} ->
+        {:mirror, binding} ->
           authorize = Keyword.fetch!(options, :authorize)
 
           with :ok <- authorize.(),
@@ -719,7 +729,22 @@ defmodule ForgeImports.PatSyncWorker do
                  schedule_mirror(owner, config, repository, job, authorize),
                {:ok, status} <-
                  mirror_status(owner, config, repository, operation, authorize) do
-            if status == :complete, do: :ok, else: {:error, :busy}
+            cond do
+              status != :complete ->
+                {:error, :busy}
+
+              options[:sync_run_id] ->
+                sync.(
+                  owner,
+                  config,
+                  repository,
+                  source_full_name,
+                  Keyword.put(options, :mirror_id, binding.id)
+                )
+
+              true ->
+                :ok
+            end
           end
       end
     end
