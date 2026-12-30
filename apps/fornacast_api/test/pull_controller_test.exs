@@ -589,6 +589,47 @@ defmodule FornacastAPI.PullControllerTest do
     repository
   end
 
+  test "review comments and exact branch rules use the same endpoints across API versions" do
+    owner = user("alice")
+    repo = repository(owner, "rules")
+    create_branch!(repo, "main")
+    create_branch!(repo, "feature/api", "main")
+    pull = pull(repo, owner, 8)
+    {_, secret} = pat(owner, ["public_repo"])
+    root = "/api/v3/repos/alice/rules"
+    protection = root <> "/branches/main/protection"
+    rule = %{"required_pull_request_reviews" => %{"required_approving_review_count" => 1}}
+
+    for version <- @versions do
+      conn = api_conn(secret, version)
+
+      assert %{"enforce_admins" => %{"enabled" => true}} =
+               put_json(conn, protection, rule) |> json_response(200)
+
+      assert %{"protected" => true} = get(conn, root <> "/branches/main") |> json_response(200)
+
+      attrs = %{
+        "path" => "file",
+        "line" => 1,
+        "side" => "RIGHT",
+        "body" => "Line",
+        "commit_id" => pull.head_sha
+      }
+
+      assert %{"line" => 1} =
+               post_json(conn, root <> "/pulls/8/comments", attrs) |> json_response(201)
+
+      assert [%{"state" => "COMMENTED"} | _] =
+               get(conn, root <> "/pulls/8/reviews") |> json_response(200)
+
+      assert [%{"path" => "file"} | _] =
+               get(conn, root <> "/pulls/8/comments") |> json_response(200)
+
+      assert 403 == post_json(conn, root <> "/pulls/8/reviews", %{"event" => "APPROVE"}).status
+      assert 204 == delete(conn, protection).status
+    end
+  end
+
   defp pull(repository, author, number) do
     issue =
       Repo.insert!(%Issue{

@@ -240,7 +240,9 @@ defmodule FornacastAPI.PullController do
          view,
          deadline \\ System.monotonic_time(:millisecond) + 5_000
        ) do
-    stats = ForgePulls.comparison_statistics(view.repository, pull, actor, deadline)
+    stats =
+      ForgePulls.comparison_statistics(view.repository, pull, actor, deadline)
+      |> Map.put(:review_comments, ForgePulls.Reviews.comment_count(pull.id))
 
     Serializer.render(conn.assigns.api_version, :pull, pull,
       owner: owner,

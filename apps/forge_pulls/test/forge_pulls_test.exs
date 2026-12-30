@@ -3769,6 +3769,61 @@ defmodule ForgePullsTest do
     {base, head}
   end
 
+  test "review decisions follow the current head, writer permissions and the latest vote" do
+    alias ForgeRepos.BranchProtection
+    alias ForgePulls.Reviews
+    owner = user_fixture(unique("reviewer"))
+    writer = user_fixture(unique("writer"))
+    repo = repository_fixture(owner)
+    grant = grant_writer!(repo, writer)
+    {base, [_, _, head]} = create_comparison_branches!(repo)
+    assert {:ok, pull} = create_pull(repo, owner, "Review", "feature", "main")
+
+    submit = fn actor, attrs ->
+      Reviews.submit(repo, pull.issue.number, actor, attrs, request_metadata(unique("review")))
+    end
+
+    vote = %{"event" => "APPROVE", "commit_id" => head}
+
+    assert {:ok, _} =
+             BranchProtection.set(owner, repo, "main", 1, request_metadata(unique("policy")))
+
+    assert {:error, :forbidden} =
+             BranchProtection.check_direct(repo, ["refs/heads/dev", pull.base_ref])
+
+    assert :ok = BranchProtection.check_direct(repo, ["refs/heads/dev"])
+
+    assert {:error, :forbidden} =
+             ForgePulls.merge(repo, pull, owner, %{sha: head}, request_metadata(unique("merge")))
+
+    assert {:error, :forbidden} = submit.(owner, vote)
+    assert {:error, :head_changed} = submit.(writer, %{vote | "commit_id" => base})
+    line = %{"path" => "lib/changed.ex", "line" => 1, "body" => "Please revise."}
+
+    assert {:error, {:validation, _}} =
+             submit.(writer, %{"event" => "COMMENT", "comments" => [%{line | "line" => 100}]})
+
+    assert {:ok, %{state: :changes_requested, comments: [_]}} =
+             submit.(writer, %{"event" => "REQUEST_CHANGES", "comments" => [line]})
+
+    assert {:error, :forbidden} = Reviews.allow_merge(repo, pull.id, pull.base_ref, head)
+    assert {:ok, _} = submit.(writer, vote)
+    assert {:ok, _} = submit.(writer, vote)
+    assert {:ok, _} = submit.(writer, %{"event" => "COMMENT", "body" => "Looks good."})
+
+    assert %{approvals: 1, changes_requested: 0} =
+             Reviews.summary(repo, pull.id, pull.base_ref, head)
+
+    assert :ok = Reviews.allow_merge(repo, pull.id, pull.base_ref, head)
+    assert {:error, :forbidden} = Reviews.allow_merge(repo, pull.id, pull.base_ref, base)
+    Repo.delete!(grant)
+    assert {:error, :forbidden} = Reviews.allow_merge(repo, pull.id, pull.base_ref, head)
+    grant_writer!(repo, writer)
+
+    assert {:ok, %{sha: _}} =
+             ForgePulls.merge(repo, pull, owner, %{sha: head}, request_metadata(unique("merge")))
+  end
+
   defp create_comparison_branches!(repository) do
     worktree = Path.join(System.tmp_dir!(), "pull-compare-#{System.unique_integer([:positive])}")
     File.mkdir_p!(Path.join(worktree, "lib"))

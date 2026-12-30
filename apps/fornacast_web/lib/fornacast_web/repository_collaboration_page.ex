@@ -90,7 +90,34 @@ defmodule FornacastWeb.RepositoryCollaborationPage do
              page: Keyword.get(opts, :comment_page, 1),
              per_page: 100
            }) do
-      compose(repository, owner, viewer, :pull, %{pull: pull, comments: comments}, opts)
+      content = %{pull: pull, comments: comments}
+
+      if pulls == ForgePulls do
+        with {:ok, reviews} <-
+               ForgePulls.Reviews.list(repository, pull, viewer,
+                 newest: true,
+                 page: Keyword.get(opts, :review_page, 1)
+               ) do
+          rule = ForgeRepos.BranchProtection.get(repository, pull.base_ref)
+          votes = ForgePulls.Reviews.summary(repository, pull.id, pull.base_ref, pull.head_sha)
+
+          blocked =
+            rule != nil and (votes.changes_requested > 0 or votes.approvals < rule.approvals)
+
+          panel = %{
+            reviews: reviews,
+            rule: rule,
+            votes: votes,
+            blocked: blocked,
+            admin: Fornacast.Access.allowed?(viewer, :repository_admin, repository),
+            writer: ForgePulls.Reviews.can_decide?(viewer, repository, pull.issue)
+          }
+
+          compose(repository, owner, viewer, :pull, Map.put(content, :review_panel, panel), opts)
+        end
+      else
+        compose(repository, owner, viewer, :pull, content, opts)
+      end
     end
   end
 

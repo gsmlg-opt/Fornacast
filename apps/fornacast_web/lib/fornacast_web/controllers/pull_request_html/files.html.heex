@@ -45,6 +45,41 @@
       This comparison includes binary files.
     </p>
 
+    <details :if={
+      Map.get(@result.content.pull.capabilities, :can_comment, false) and
+        @result.content.pull.issue.state == :open and
+        not is_nil(@result.content.pull.head_repository_id)
+    }>
+      <summary>Comment on a line</summary>
+      <form
+        class="grid gap-3 p-4"
+        method="post"
+        action={RepositoryPaths.pull_path(@result.chrome, @result.content.pull.issue.number) <> "/reviews"}
+      >
+        <input type="hidden" name="_csrf_token" value={csrf_token()} />
+        <input type="hidden" name="commit_id" value={@result.content.pull.head_sha} />
+        <input type="hidden" name="diff_page" value={@result.content.files.page} />
+        <.dm_select
+          name="path"
+          id="review-path"
+          label="File"
+          options={
+            for file <- @result.content.files.entries, not file.binary, do: {file.path, file.path}
+          }
+        />
+        <.dm_select
+          name="side"
+          id="review-side"
+          label="Side"
+          value="RIGHT"
+          options={[{"RIGHT", "New"}, {"LEFT", "Old"}]}
+        />
+        <label>Line number <input name="line" type="number" min="1" required /></label>
+        <.dm_textarea name="body" id="review-comment" label="Line comment" rows={3} required />
+        <.dm_btn type="submit" variant="outline">Add line comment</.dm_btn>
+      </form>
+    </details>
+
     <.fc_server_pagination
       page={@result.content.files.page}
       total_pages={changed_file_pages(@result.content.files)}

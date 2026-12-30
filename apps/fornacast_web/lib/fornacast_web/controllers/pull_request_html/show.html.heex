@@ -187,6 +187,13 @@
       <.dm_btn type="submit" variant="outline">Add comment</.dm_btn>
     </form>
 
+    <.review_panel
+      :if={Map.has_key?(@result.content, :review_panel)}
+      pull={@result.content.pull}
+      panel={@result.content.review_panel}
+      url={RepositoryPaths.pull_path(@result.chrome, @result.content.pull.issue.number)}
+    />
+
     <section class="grid gap-3 rounded-lg bg-surface-container p-4 text-on-surface" data-merge-box>
       <header>
         <h3 class="font-semibold">Merge pull request</h3>
@@ -221,6 +228,7 @@
       <form
         :if={
           @result.content.pull.capabilities.can_merge and
+            !get_in(@result.content, [:review_panel, :blocked]) and
             is_nil(@result.content.pull.merged_at) and
             @result.content.pull.issue.state == :open
         }

@@ -266,7 +266,8 @@ defmodule ForgeRepos.GitWrites do
       ])
       |> Base.url_encode64(padding: false)
 
-    with {:ok, operation} <-
+    with :ok <- ForgeRepos.BranchProtection.check_direct(repository, [ref]),
+         {:ok, operation} <-
            %GitWriteOperation{}
            |> GitWriteOperation.changeset(%{
              repository_id: repository.id,
@@ -314,6 +315,7 @@ defmodule ForgeRepos.GitWrites do
         end
       end
     else
+      {:error, :forbidden} = error -> error
       _ -> {:error, {:unavailable, :git_write}}
     end
   end

@@ -4,7 +4,7 @@ defmodule FornacastAPI.Serializers.GitData do
   def render(:branch_short, branch, opts) do
     %{
       name: branch.name,
-      protected: false,
+      protected: Map.get(branch, :protected, false),
       commit: %{sha: branch.oid, url: commit_url(opts, branch.oid)}
     }
   end
@@ -14,14 +14,14 @@ defmodule FornacastAPI.Serializers.GitData do
 
     %{
       name: branch.name,
-      protected: false,
+      protected: Map.get(branch, :protected, false),
       commit: render(:commit_summary, branch.commit, opts),
       _links: %{
         self: base <> "/branches/" <> segment(branch.name),
         html: repository_web(opts) <> "/src/" <> segment(branch.name)
       },
       protection: %{
-        enabled: false,
+        enabled: Map.get(branch, :protected, false),
         required_status_checks: %{enforcement_level: "off", contexts: [], checks: []}
       },
       protection_url: base <> "/branches/" <> segment(branch.name) <> "/protection"

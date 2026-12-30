@@ -76,7 +76,7 @@ defmodule FornacastAPI.Serializers.V2022_11_28.Pull do
       requested_reviewers: [],
       requested_teams: [],
       review_comment_url: url <> "/comments{/number}",
-      review_comments: 0,
+      review_comments: Map.get(stats, :review_comments, 0),
       review_comments_url: url <> "/comments",
       state: Atom.to_string(issue.state),
       statuses_url: URL.commit_statuses(owner, repo, pull.head_sha),

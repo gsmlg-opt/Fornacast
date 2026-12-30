@@ -10,7 +10,7 @@ defmodule FornacastWeb.PullRequestController do
     RequestMetadata
   }
 
-  @authenticated_actions [:new, :create, :state, :merge]
+  @authenticated_actions [:new, :create, :state, :merge, :review, :protection]
   @filter_keys ~w(page state head base sort direction)
   @route_keys ~w(owner repo)
   @pull_ref_errors [:invalid_head, :invalid_base, :cross_repository_head, :head_equals_base]
@@ -100,13 +100,15 @@ defmodule FornacastWeb.PullRequestController do
     with {:ok, context} <- RepositoryWeb.fetch(conn, owner_slug, repository_slug),
          {:ok, number} <- positive_integer(number),
          {:ok, page} <- positive_integer(Map.get(params, "page", "1")),
+         {:ok, review_page} <- positive_integer(Map.get(params, "review_page", "1")),
          {:ok, result} <-
            collaboration_page(conn).pull(
              context.repository,
              context.owner,
              context.viewer,
              number,
-             if(page == 1, do: [], else: [comment_page: page])
+             if(page == 1, do: [], else: [comment_page: page]) ++
+               if(review_page == 1, do: [], else: [review_page: review_page])
            ) do
       RepositoryWeb.render(conn, result, html_module(conn), :show)
     else
@@ -160,6 +162,70 @@ defmodule FornacastWeb.PullRequestController do
       {:error, reason} -> RepositoryWeb.error(conn, nil, reason)
     end
   end
+
+  def review(conn, %{"owner" => owner, "repo" => repo, "number" => number} = params) do
+    with {:ok, context} <- RepositoryWeb.fetch(conn, owner, repo),
+         {:ok, n} <- positive_integer(number),
+         {:ok, review} <- review_values(params),
+         {:ok, _} <-
+           ForgePulls.Reviews.submit(
+             context.repository,
+             n,
+             context.viewer,
+             review,
+             RequestMetadata.from_conn(conn)
+           ) do
+      private_redirect(conn, RepositoryPaths.pull_path(path_chrome(context), n))
+    else
+      {:error, :invalid_integer} -> RepositoryWeb.error(conn, nil, :not_found)
+      {:error, reason} -> RepositoryWeb.error(conn, nil, reason)
+    end
+  end
+
+  defp review_values(%{"path" => path, "commit_id" => sha} = params) do
+    with {:ok, line} <- positive_integer(params["line"]),
+         {:ok, page} <- positive_integer(params["diff_page"]) do
+      {:ok,
+       %{
+         "event" => "COMMENT",
+         "commit_id" => sha,
+         "diff_page" => page,
+         "comments" => [
+           %{"path" => path, "line" => line, "side" => params["side"], "body" => params["body"]}
+         ]
+       }}
+    end
+  end
+
+  defp review_values(%{"commit_id" => sha} = params) when is_binary(sha),
+    do: {:ok, Map.take(params, ~w(commit_id body event))}
+
+  defp review_values(_), do: {:error, :not_found}
+
+  def protection(conn, %{"owner" => owner, "repo" => repo, "number" => number} = params) do
+    with {:ok, context} <- RepositoryWeb.fetch(conn, owner, repo),
+         {:ok, n} <- positive_integer(number),
+         {:ok, pull} <- ForgePulls.get_pull_request(context.repository, n, context.viewer),
+         true <- params["base_ref"] == pull.base_ref,
+         {:ok, count} <- protection_count(params["approvals"]),
+         {:ok, _} <-
+           ForgeRepos.BranchProtection.set(
+             context.viewer,
+             context.repository,
+             pull.base_ref,
+             count,
+             RequestMetadata.from_conn(conn)
+           ) do
+      private_redirect(conn, RepositoryPaths.pull_path(path_chrome(context), n))
+    else
+      {:error, reason} -> RepositoryWeb.error(conn, nil, reason)
+      false -> RepositoryWeb.error(conn, nil, :not_found)
+    end
+  end
+
+  defp protection_count("delete"), do: {:ok, :delete}
+  defp protection_count("0"), do: {:ok, 0}
+  defp protection_count(value), do: positive_integer(value)
 
   def merge(
         conn,

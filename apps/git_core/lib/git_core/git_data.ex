@@ -87,9 +87,13 @@ defmodule GitCore.GitData do
 
   def branch_page(path, opts \\ []) do
     with {:ok, refs} <- refs(path, opts) do
+      protected = Keyword.get(opts, :protected)
+      rules = Keyword.get(opts, :protected_refs, MapSet.new())
+
       branches =
         Enum.filter(refs, fn {name, _, kind} ->
-          String.starts_with?(name, "refs/heads/") and kind == "commit"
+          String.starts_with?(name, "refs/heads/") and kind == "commit" and
+            (is_nil(protected) or MapSet.member?(rules, name) == protected)
         end)
 
       page = Keyword.get(opts, :page, 1)
@@ -106,7 +110,7 @@ defmodule GitCore.GitData do
                name: String.replace_prefix(ref, "refs/heads/", ""),
                ref: ref,
                oid: oid,
-               protected: false
+               protected: MapSet.member?(rules, ref)
              }
            end),
          total: length(branches),

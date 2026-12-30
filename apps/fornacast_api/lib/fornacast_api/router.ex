@@ -64,6 +64,9 @@ defmodule FornacastAPI.Router do
     patch "/repos/:owner/:repo", RepositoryController, :update
 
     get "/repos/:owner/:repo/branches", GitDataController, :branches
+    get "/repos/:owner/:repo/branches/:branch/protection", ReviewController, :protection
+    put "/repos/:owner/:repo/branches/:branch/protection", ReviewController, :protection
+    delete "/repos/:owner/:repo/branches/:branch/protection", ReviewController, :protection
     get "/repos/:owner/:repo/branches/*branch", GitDataController, :branch
     get "/repos/:owner/:repo/git/ref/*ref", GitDataController, :ref
     post "/repos/:owner/:repo/git/refs", GitDataController, :create_ref
@@ -85,6 +88,10 @@ defmodule FornacastAPI.Router do
     post "/repos/:owner/:repo/pulls", PullController, :create
     get "/repos/:owner/:repo/pulls/:pull_number/commits", PullController, :commits
     get "/repos/:owner/:repo/pulls/:pull_number/files", PullController, :files
+    get "/repos/:owner/:repo/pulls/:pull_number/reviews", ReviewController, :reviews
+    post "/repos/:owner/:repo/pulls/:pull_number/reviews", ReviewController, :review
+    get "/repos/:owner/:repo/pulls/:pull_number/comments", ReviewController, :comments
+    post "/repos/:owner/:repo/pulls/:pull_number/comments", ReviewController, :comment
     get "/repos/:owner/:repo/pulls/:pull_number/merge", PullMergeController, :check
     put "/repos/:owner/:repo/pulls/:pull_number/merge", PullMergeController, :merge
     get "/repos/:owner/:repo/pulls/:pull_number", PullController, :show

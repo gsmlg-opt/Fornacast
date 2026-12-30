@@ -410,7 +410,17 @@ defmodule ForgePulls.CoordinatedMerge do
                ) do
               {:error, :merge_reserved}
             else
-              repo.insert(MergeOperation.prepare_coordinated_changeset(%MergeOperation{}, attrs))
+              with :ok <-
+                     ForgePulls.Reviews.allow_merge(
+                       repository,
+                       attrs.pull_request_id,
+                       attrs.base_ref,
+                       attrs.expected_head_oid
+                     ) do
+                repo.insert(
+                  MergeOperation.prepare_coordinated_changeset(%MergeOperation{}, attrs)
+                )
+              end
             end
 
           existing ->

@@ -30,6 +30,7 @@ The web UI uses DuskMoon Web 2.8. The Phoenix components (`duskmoon_phoenix` on 
 - Initial branch push, fast-forward branch update, new branch push, tag creation, and force-push rejection.
 - Repository overview, README rendering, source tree, file view, raw file, commits, commit detail, diffs, branches, tags, and in-repo search.
 - Authenticated `/issues` and `/pulls` workbenches with readable-repository aggregation, state filters, pagination, and links to repository detail pages.
+- [Pull reviews, line comments and exact branch protection](docs/reviews-and-protection.md) in the web UI and REST API.
 - `/health` endpoint and automatic boot migrations.
 - A separate GitHub-compatible REST listener (`/api/v3`), started with the web application.
 - Read-only GraphQL (`/api/graphql`) and public discovery (`/.well-known/fornacast`) on the API listener.

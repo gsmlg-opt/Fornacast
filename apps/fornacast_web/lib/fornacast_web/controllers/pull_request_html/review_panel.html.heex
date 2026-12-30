@@ -1,0 +1,81 @@
+<section
+  class="grid gap-3 rounded-lg bg-surface-container p-4 text-on-surface"
+  aria-label="Reviews"
+>
+  <h3 class="font-semibold">Reviews ({@panel.reviews.total})</h3>
+  <p :if={@panel.rule} class="text-sm">
+    Protected branch · {@panel.votes.approvals} of {@panel.rule.approvals} approvals · {@panel.votes.changes_requested} changes requested
+  </p>
+  <.dm_alert :if={@panel.blocked && @pull.issue.state == :open} variant="warning">
+    Review requirements must be met before merging.
+  </.dm_alert>
+  <article
+    :for={review <- @panel.reviews.entries}
+    class="grid gap-2 border-b border-outline-variant py-3"
+  >
+    <header class="text-sm">
+      <strong>{review.login || "Deleted user"}</strong>
+      · {String.replace(to_string(review.state), "_", " ")} · {short_oid(review.head_sha)} · {format_time(
+        review.inserted_at
+      )}
+      <span :if={review.head_sha != @pull.head_sha or review.base_ref != @pull.base_ref}> · Outdated</span>
+    </header>
+    <div :if={review.body != ""} class="prose">{markdown(review.body)}</div>
+    <blockquote :for={line <- review.comments} class="border-l-2 border-outline pl-3">
+      <code>{line.path} · {line.side} {line.line}</code>
+      <div class="prose">{markdown(line.body)}</div>
+    </blockquote>
+  </article>
+  <.fc_server_pagination
+    page={@panel.reviews.page}
+    total_pages={total_pages(@panel.reviews)}
+    page_url={@url <> "?review_page={page}"}
+  />
+  <form
+    :if={
+      @pull.issue.state == :open and not is_nil(@pull.head_repository_id) and
+        Map.get(@pull.capabilities, :can_comment, false)
+    }
+    method="post"
+    action={@url <> "/reviews"}
+    class="grid gap-3"
+  >
+    <input type="hidden" name="_csrf_token" value={csrf_token()} />
+    <input type="hidden" name="commit_id" value={@pull.head_sha} />
+    <.dm_textarea id="review-body" name="body" label="Review" rows={3} />
+    <.dm_select
+      id="review-event"
+      name="event"
+      label="Decision"
+      value="COMMENT"
+      options={
+        if @panel.writer,
+          do: [
+            {"COMMENT", "Comment"},
+            {"APPROVE", "Approve"},
+            {"REQUEST_CHANGES", "Request changes"}
+          ],
+          else: [{"COMMENT", "Comment"}]
+      }
+    />
+    <.dm_btn type="submit" variant="outline">Submit review</.dm_btn>
+  </form>
+  <details :if={@panel.admin}>
+    <summary>Branch protection for {branch_name(@pull.base_ref)}</summary>
+    <form class="grid gap-3 py-3" method="post" action={@url <> "/protection"}>
+      <input type="hidden" name="_csrf_token" value={csrf_token()} />
+      <input type="hidden" name="base_ref" value={@pull.base_ref} />
+      <.dm_select
+        id="required-approvals"
+        name="approvals"
+        label="Merge policy"
+        value={if @panel.rule, do: to_string(@panel.rule.approvals), else: "delete"}
+        options={
+          [{"delete", "Unprotected"}, {"0", "Require pull request"}] ++
+            Enum.map(1..6, &{to_string(&1), "Required approvals · #{&1}"})
+        }
+      />
+      <.dm_btn type="submit" variant="outline">Save protection</.dm_btn>
+    </form>
+  </details>
+</section>

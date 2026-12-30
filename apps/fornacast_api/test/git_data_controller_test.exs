@@ -82,6 +82,54 @@ defmodule FornacastAPI.GitDataControllerTest do
     :ok
   end
 
+  test "protected branches reject direct contents and ref writes even with zero approvals" do
+    actor = user("protected-owner")
+    {_, secret} = pat(actor, ["repo"])
+    version = "2026-03-10"
+    base = "/api/v3/repos/#{actor.username}/demo"
+
+    assert 201 ==
+             request(:post, "/api/v3/user/repos", secret, version, %{
+               "name" => "demo",
+               "auto_init" => true
+             }).status
+
+    repo = ForgeRepos.get_repository(actor.username, "demo")
+
+    assert {:ok, _} =
+             ForgeRepos.BranchProtection.set(actor, repo, "main", 0, %{request_id: "protect-main"})
+
+    assert [%{"name" => "main", "protected" => true}] =
+             request(:get, base <> "/branches?protected=true", secret, version)
+             |> json_response(200)
+
+    assert [] ==
+             request(:get, base <> "/branches?protected=false", secret, version)
+             |> json_response(200)
+
+    body = %{"message" => "New file", "content" => Base.encode64("first"), "branch" => "main"}
+    assert 403 == request(:put, base <> "/contents/direct", secret, version, body).status
+    main = request(:get, base <> "/git/ref/heads/main", secret, version) |> json_response(200)
+
+    assert 201 ==
+             request(:post, base <> "/git/refs", secret, version, %{
+               "ref" => "refs/heads/feature",
+               "sha" => main["object"]["sha"]
+             }).status
+
+    new =
+      request(:put, base <> "/contents/direct", secret, version, %{body | "branch" => "feature"})
+      |> json_response(201)
+
+    assert 403 ==
+             request(:patch, base <> "/git/refs/heads/main", secret, version, %{
+               "sha" => new["commit"]["sha"]
+             }).status
+
+    assert ^main =
+             request(:get, base <> "/git/ref/heads/main", secret, version) |> json_response(200)
+  end
+
   test "both contracts initialize, read, write, fast-forward and clone real Git data", %{
     tmp_dir: tmp_dir
   } do

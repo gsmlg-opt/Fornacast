@@ -187,16 +187,26 @@ defmodule ForgePulls.CoordinatedMergeFinalization do
           GitCore.invalidate_repository_cache(path)
 
         oid when oid == intent.expected_base_oid and intent.state == :merge_written ->
-          case GitCore.compare_and_swap_ref(
-                 path,
-                 intent.base_ref,
-                 oid,
-                 intent.merge_oid,
-                 :fast_forward,
-                 deadline_ms: budget(deadline)
-               ) do
-            {:ok, _} -> GitCore.invalidate_repository_cache(path)
-            {:error, _} = error -> error
+          repository = Repo.get!(Repository, intent.repository_id)
+
+          with :ok <-
+                 ForgePulls.Reviews.allow_merge(
+                   repository,
+                   intent.pull_request_id,
+                   intent.base_ref,
+                   intent.expected_head_oid
+                 ) do
+            case GitCore.compare_and_swap_ref(
+                   path,
+                   intent.base_ref,
+                   oid,
+                   intent.merge_oid,
+                   :fast_forward,
+                   deadline_ms: budget(deadline)
+                 ) do
+              {:ok, _} -> GitCore.invalidate_repository_cache(path)
+              {:error, _} = error -> error
+            end
           end
 
         _ ->

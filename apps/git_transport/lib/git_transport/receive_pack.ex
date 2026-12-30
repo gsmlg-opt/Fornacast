@@ -115,6 +115,15 @@ defmodule GitTransport.ReceivePack do
             {:ok, render_status_report(request, durable_unpack_status(native_result), statuses),
              statuses}
 
+          {:error, :protected_branch} ->
+            statuses =
+              Enum.map(
+                request.commands,
+                &{&1.ref, "ng", "Protected branch requires a pull request"}
+              )
+
+            {:ok, render_status_report(request, "ok", statuses), statuses}
+
           {:error, {:unavailable, _reason}} ->
             Logger.warning("Git receive-pack write fence unavailable")
             unavailable_response(request)

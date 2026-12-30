@@ -759,6 +759,13 @@ defmodule ForgePulls do
          {:ok, head_oid} <- exact_ref(repository_path, context.pull.head_ref, absolute_deadline),
          {:ok, base_oid} <- exact_ref(repository_path, context.pull.base_ref, absolute_deadline),
          :ok <- expected_head(attrs.sha, head_oid),
+         :ok <-
+           ForgePulls.Reviews.allow_merge(
+             context.repository,
+             context.pull.id,
+             context.pull.base_ref,
+             head_oid
+           ),
          {:ok, analysis} <-
            merge_analysis(repository_path, base_oid, head_oid, absolute_deadline),
          :ok <- mergeable(analysis),

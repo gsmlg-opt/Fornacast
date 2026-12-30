@@ -4,7 +4,7 @@ defmodule FornacastUmbrella.MixProject do
   def project do
     [
       apps_path: "apps",
-      version: "0.11.0",
+      version: "0.12.0",
       elixir: "~> 1.18",
       start_permanent: Mix.env() == :prod,
       listeners: [Phoenix.CodeReloader],

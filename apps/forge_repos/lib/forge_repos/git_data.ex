@@ -25,22 +25,31 @@ defmodule ForgeRepos.GitData do
   end
 
   def list_branches(actor, key, owner, repo, filters, metadata) do
-    read(actor, key, owner, repo, metadata, fn _repository, path, opts ->
+    read(actor, key, owner, repo, metadata, fn repository, path, opts ->
       with {:ok, options} <- list_options(filters),
            {:ok, protected} <- protected_filter(filters),
-           {:ok, page} <- GitCore.branch_page(path, Keyword.merge(opts, options)) do
-        if protected == true,
-          do: {:ok, %Page{entries: [], total: 0, page: page.page, per_page: page.per_page}},
-          else: {:ok, struct!(Page, page)}
+           rules = ForgeRepos.BranchProtection.refs(repository),
+           options =
+             Keyword.merge(opts, options)
+             |> Keyword.merge(protected: protected, protected_refs: rules),
+           {:ok, page} <- GitCore.branch_page(path, options) do
+        {:ok, struct!(Page, page)}
       end
     end)
   end
 
   def get_branch(actor, key, owner, repo, name, metadata) do
-    read(actor, key, owner, repo, metadata, fn _repository, path, opts ->
+    read(actor, key, owner, repo, metadata, fn repository, path, opts ->
       with {:ok, ref} <- branch_ref(name),
            {:ok, commit} <- GitCore.GitData.commit_value(path, ref, opts) do
-        {:ok, %{name: name, ref: ref, oid: commit.oid, protected: false, commit: commit}}
+        {:ok,
+         %{
+           name: name,
+           ref: ref,
+           oid: commit.oid,
+           protected: not is_nil(ForgeRepos.BranchProtection.get(repository, ref)),
+           commit: commit
+         }}
       end
     end)
   end

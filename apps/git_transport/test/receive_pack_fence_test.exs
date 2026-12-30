@@ -88,6 +88,41 @@ defmodule GitTransport.ReceivePackFenceTest do
   end
 
   @tag :tmp_dir
+  test "protected refs reject the entire pack before any operation or native call", %{
+    owner: owner,
+    repository: repository
+  } do
+    assert {:ok, _} =
+             ForgeRepos.BranchProtection.set(owner, repository, "main", 0, %{
+               request_id: "protect-push"
+             })
+
+    commands = [
+      {@zero_oid, @one_oid, "refs/heads/main"},
+      {@zero_oid, @two_oid, "refs/heads/other"}
+    ]
+
+    native = fn _, _, _ -> flunk("protected pack reached native writer") end
+
+    assert {:ok, _,
+            [
+              {"refs/heads/main", "ng", "Protected branch requires a pull request"},
+              {"refs/heads/other", "ng", _}
+            ]} =
+             ReceivePack.with_test_native(native, fn ->
+               ReceivePack.response(
+                 owner,
+                 repository,
+                 request(commands),
+                 "PACK",
+                 "protected-push"
+               )
+             end)
+
+    refute Repo.exists?(from op in GitWriteOperation, where: op.repository_id == ^repository.id)
+  end
+
+  @tag :tmp_dir
   test "receive-pack advertisement waits behind repository writer cleanup", %{
     repository: repository
   } do

@@ -15,7 +15,12 @@ defmodule GitTransport.ReceivePackWorker do
           if remaining > 0 do
             absolute_deadline = System.monotonic_time(:millisecond) + remaining
 
-            with :ok <- validate_expected_refs(path, commands, absolute_deadline),
+            with :ok <-
+                   ForgeRepos.BranchProtection.check_direct(
+                     repository,
+                     Enum.map(commands, &elem(&1, 2))
+                   ),
+                 :ok <- validate_expected_refs(path, commands, absolute_deadline),
                  {:ok, operations} <-
                    ForgeRepos.prepare_receive_pack_operations(
                      actor,
@@ -35,6 +40,7 @@ defmodule GitTransport.ReceivePackWorker do
                  {:ok, statuses} <- ForgeRepos.receive_pack_operation_statuses(operations) do
               {:durable, statuses, native_result}
             else
+              {:error, :forbidden} -> {:error, :protected_branch}
               _error -> {:error, {:unavailable, :receive_pack_bookkeeping}}
             end
           else

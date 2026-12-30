@@ -321,6 +321,8 @@ defmodule FornacastWeb.Router do
     get "/:owner/:repo/pulls/:number/commits", PullRequestController, :commits
     get "/:owner/:repo/pulls/:number/files", PullRequestController, :files
     patch "/:owner/:repo/pulls/:number/state", PullRequestController, :state
+    post "/:owner/:repo/pulls/:number/reviews", PullRequestController, :review
+    post "/:owner/:repo/pulls/:number/protection", PullRequestController, :protection
     post "/:owner/:repo/pulls/:number/merge", PullRequestController, :merge
     get "/:owner/:repo/pulls/:number", PullRequestController, :show
     get "/:owner/:repo/releases/assets/:asset_id/download", ReleaseAssetController, :download
