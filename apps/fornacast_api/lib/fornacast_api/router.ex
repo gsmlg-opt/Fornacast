@@ -63,6 +63,8 @@ defmodule FornacastAPI.Router do
     get "/repos/:owner/:repo", RepositoryController, :show
     patch "/repos/:owner/:repo", RepositoryController, :update
 
+    get "/repos/:owner/:repo/forks", RepositoryController, :forks
+    post "/repos/:owner/:repo/forks", RepositoryController, :fork
     get "/repos/:owner/:repo/branches", GitDataController, :branches
     get "/repos/:owner/:repo/branches/:branch/protection", ReviewController, :protection
     put "/repos/:owner/:repo/branches/:branch/protection", ReviewController, :protection

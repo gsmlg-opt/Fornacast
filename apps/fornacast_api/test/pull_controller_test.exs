@@ -18,6 +18,102 @@ defmodule FornacastAPI.PullControllerTest do
     :ok
   end
 
+  test "only the fork endpoint accepts an empty body and applies the personal defaults" do
+    alice = user("alice")
+    bob = user("bob")
+    {_, secret} = pat(bob, ["public_repo"])
+
+    for version <- ["2022-11-28", "2026-03-10"] do
+      origin = repository(alice, "default-#{version}")
+      create_branch!(origin, "main")
+      path = "/api/v3/repos/alice/#{origin.slug}"
+
+      assert 400 == post_raw(api_conn(secret, version), path <> "/pulls", "").status
+      assert 400 == post_raw(api_conn(secret, version), path <> "/forks", "{").status
+
+      fork = post_raw(api_conn(secret, version), path <> "/forks", "") |> json_response(202)
+      assert fork["full_name"] == "bob/#{origin.slug}"
+      assert fork["parent"]["id"] == origin.id
+    end
+  end
+
+  test "fork, named head, file comparison and target-only merge work in both API versions" do
+    alice = user("alice")
+    bob = user("bob")
+    {_, alice_pat} = pat(alice, ["public_repo"])
+    {_, bob_pat} = pat(bob, ["public_repo"])
+
+    for version <- ["2022-11-28", "2026-03-10"] do
+      origin = repository(alice, "original-#{version}")
+      name = "copy-#{version}"
+      create_branch!(origin, "main")
+      path = "/api/v3/repos/alice/#{origin.slug}"
+
+      fork =
+        post_json(api_conn(bob_pat, version), path <> "/forks", %{"name" => name})
+        |> json_response(202)
+
+      assert fork["fork"] == true
+      assert fork["parent"]["id"] == origin.id
+      assert fork["source"]["id"] == origin.id
+      assert fork["full_name"] == "bob/#{name}"
+
+      assert [listed] =
+               api_conn(nil, version) |> get(path <> "/forks?sort=oldest") |> json_response(200)
+
+      assert listed["id"] == fork["id"]
+      assert listed["fork"] == true
+      assert %{"forks_count" => 1} = api_conn(nil, version) |> get(path) |> json_response(200)
+
+      assert {:ok, child} =
+               ForgeRepos.fetch_authorized_repository(bob, "bob", name, :repository_write)
+
+      create_branch!(child, "feature", "main")
+      head = snapshot_oid(child, "feature")
+
+      attrs = %{
+        "head" => "bob:feature",
+        "head_repo" => name,
+        "base" => "main",
+        "title" => "Contribute"
+      }
+
+      assert 422 == post_json(api_conn(alice_pat, version), path <> "/pulls", attrs).status
+
+      created =
+        post_json(api_conn(bob_pat, version), path <> "/pulls", attrs) |> json_response(201)
+
+      assert created["head"]["sha"] == head
+      assert created["head"]["label"] == "bob:feature"
+      assert created["head"]["repo"]["full_name"] == "bob/#{name}"
+      assert created["base"]["repo"]["id"] == origin.id
+      assert created["commits"] == 1
+      assert created["changed_files"] == 1
+
+      pull = path <> "/pulls/#{created["number"]}"
+
+      assert [%{"filename" => "file"}] =
+               api_conn(nil, version) |> get(pull <> "/files") |> json_response(200)
+
+      assert [%{"sha" => ^head}] =
+               api_conn(nil, version) |> get(pull <> "/commits") |> json_response(200)
+
+      assert 403 ==
+               put_json(api_conn(bob_pat, version), pull <> "/merge", %{"sha" => head}).status
+
+      result =
+        put_json(api_conn(alice_pat, version), pull <> "/merge", %{"sha" => head})
+        |> json_response(200)
+
+      assert result["merged"] == true
+      assert snapshot_oid(origin, "main") == result["sha"]
+      assert snapshot_oid(child, "feature") == head
+
+      assert {:ok, nil} =
+               GitCore.exact_ref(ForgeRepos.absolute_storage_path(origin), "refs/heads/feature")
+    end
+  end
+
   test "commit and file links and statistics describe a nonempty comparison in both versions" do
     alice = user("alice")
     repository = repository(alice, "nonempty")

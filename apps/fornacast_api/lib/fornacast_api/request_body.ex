@@ -32,7 +32,10 @@ defmodule FornacastAPI.RequestBody do
   @documentation_url "https://docs.github.com/en/enterprise-server@3.21/rest/using-the-rest-api/getting-started-with-the-rest-api"
 
   def read_json(conn, policy_name, opts) when is_atom(policy_name) and is_list(opts) do
-    policy = configured_policy(policy_name)
+    policy =
+      policy_name
+      |> configured_policy()
+      |> Map.put(:allow_empty, Keyword.get(opts, :allow_empty, false))
 
     case check_content_length(conn, policy.maximum_bytes) do
       :ok ->
@@ -163,6 +166,9 @@ defmodule FornacastAPI.RequestBody do
 
       remaining_timeout(policy, started_at) <= 0 ->
         error_result(conn, :request_timeout)
+
+      new_byte_count == 0 and policy.allow_empty ->
+        {:ok, %{}, conn}
 
       true ->
         chunks

@@ -298,6 +298,7 @@ defmodule FornacastWeb.Router do
 
     get "/repos/new", RepositoryController, :new
     post "/repos", RepositoryController, :create
+    post "/:owner/:repo/forks", RepositoryController, :fork
 
     get "/:owner", OrganizationController, :show
   end

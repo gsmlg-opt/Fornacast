@@ -274,6 +274,154 @@ defmodule ForgePullsTest do
     assert {:error, :not_found} = ForgePulls.changed_files(repository, pull, outsider, [])
   end
 
+  test "fork branches with matching names compare, refresh and merge only the reviewed source" do
+    owner = user_fixture(unique("upstream"))
+    contributor = user_fixture(unique("contributor"))
+    outsider = user_fixture(unique("outsider"))
+
+    repo =
+      repository_fixture(owner) |> Ecto.Changeset.change(visibility: :public) |> Repo.update!()
+
+    {base, _feature} = create_mergeable_branches!(repo)
+    meta = request_metadata(unique("fork"))
+
+    assert {:ok, fork} =
+             ForgeRepos.fork_repository(
+               contributor,
+               repo,
+               contributor,
+               %{default_branch_only: true},
+               meta
+             )
+
+    path = ForgeRepos.absolute_storage_path(fork)
+    assert git!(path, ["for-each-ref", "--format=%(refname)"]) == "refs/heads/main"
+    head = child_commit!(path, base, "first")
+    git!(path, ["update-ref", "refs/heads/main", head])
+    qualified = "#{contributor.username}:main"
+
+    assert {:ok, %{head_oid: ^head, base_oid: ^base}} =
+             ForgePulls.compare(repo, contributor, qualified, "main")
+
+    assert {:error, :cross_repository_head} =
+             create_pull(repo, outsider, "Not my branch", qualified, "main")
+
+    assert {:ok, pull} = create_pull(repo, contributor, "First", qualified, "main")
+    assert pull.head_repository_id == fork.id
+    assert pull.head_repository_name == "#{contributor.username}/#{fork.slug}"
+    assert pull.head_sha == head
+    assert pull.base_sha == base
+
+    assert {:error, :forbidden} =
+             ForgePulls.merge(
+               repo,
+               pull,
+               contributor,
+               %{sha: head},
+               request_metadata(unique("deny"))
+             )
+
+    assert {:ok, _} =
+             ForgeRepos.BranchProtection.set(
+               owner,
+               repo,
+               "main",
+               1,
+               request_metadata(unique("protect"))
+             )
+
+    approve = fn oid ->
+      ForgePulls.Reviews.submit(
+        repo,
+        pull.issue.number,
+        owner,
+        %{"event" => "APPROVE", "commit_id" => oid},
+        request_metadata(unique("fork-review"))
+      )
+    end
+
+    assert {:ok, %{head_sha: ^head}} = approve.(head)
+    moved = child_commit!(path, head, "second")
+    git!(path, ["update-ref", "refs/heads/main", moved])
+
+    assert {:error, :head_changed} =
+             ForgePulls.merge(repo, pull, owner, %{sha: head}, request_metadata(unique("stale")))
+
+    assert snapshot_oid(repo, "main") == base
+
+    assert {:ok, refreshed} = ForgePulls.get_pull_request(repo, pull.issue.number, owner)
+    assert refreshed.head_sha == moved
+    assert {:error, :head_changed} = approve.(head)
+
+    assert {:error, :forbidden} =
+             ForgePulls.merge(
+               repo,
+               refreshed,
+               owner,
+               %{sha: moved},
+               request_metadata(unique("review-again"))
+             )
+
+    assert {:ok, %{head_sha: ^moved}} = approve.(moved)
+
+    assert {:ok, %{sha: merge}} =
+             ForgePulls.merge(
+               repo,
+               refreshed,
+               owner,
+               %{sha: moved},
+               request_metadata(unique("merge"))
+             )
+
+    assert snapshot_oid(repo, "main") == merge
+    assert snapshot_oid(fork, "main") == moved
+
+    assert git!(ForgeRepos.absolute_storage_path(repo), ["show", "-s", "--format=%P", merge]) ==
+             "#{base} #{moved}"
+
+    git!(path, ["update-ref", "refs/heads/main", child_commit!(path, moved, "third")])
+    assert {:ok, %{entries: commits}} = ForgePulls.list_commits(repo, refreshed, nil)
+    assert Enum.map(commits, & &1.oid) == [moved, head]
+  end
+
+  test "private readers cannot fork and private forks cannot become public" do
+    owner = user_fixture(unique("private"))
+    reader = user_fixture(unique("reader"))
+    repo = repository_fixture(owner)
+    create_mergeable_branches!(repo)
+    grant_reader!(repo, reader)
+
+    assert {:error, :forbidden} =
+             ForgeRepos.fork_repository(
+               reader,
+               repo,
+               reader,
+               %{},
+               request_metadata(unique("private-deny"))
+             )
+
+    assert {:ok, fork} =
+             ForgeRepos.fork_repository(
+               owner,
+               repo,
+               owner,
+               %{name: "copy"},
+               request_metadata(unique("private-fork"))
+             )
+
+    assert fork.visibility == :private
+
+    assert {:error, {:validation, _}} =
+             ForgeRepos.update_api_repository(
+               owner,
+               fork,
+               %{visibility: :public},
+               request_metadata(unique("private-show"))
+             )
+
+    assert {:ok, %{total: 0}} = ForgeRepos.list_forks(reader, repo, [])
+  end
+
   test "merged conversations retain the reviewed commits and diff after both branches advance" do
     owner = user_fixture(unique("history"))
     repo = repository_fixture(owner)

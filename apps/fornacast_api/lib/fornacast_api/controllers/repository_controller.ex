@@ -95,6 +95,73 @@ defmodule FornacastAPI.RepositoryController do
     end
   end
 
+  @fork_url "https://docs.github.com/en/enterprise-server@3.21/rest/repos/forks"
+
+  def forks(conn, %{"owner" => owner, "repo" => slug}) do
+    conn = fetch_query_params(conn)
+    authentication = conn.assigns[:api_auth]
+    actor = optional_actor(authentication)
+    {ceiling, scopes} = account_list_access(authentication)
+
+    with {:ok, source} <-
+           ForgeRepos.fetch_authorized_repository(actor, owner, slug, :repository_read),
+         true <- source.visibility == :public or ceiling == :all,
+         {:ok, params} <- Pagination.parse(conn.query_params),
+         opts =
+           params ++
+             [visibility_ceiling: ceiling, sort: Map.get(conn.query_params, "sort", "newest")],
+         {:ok, page} <- ForgeRepos.list_forks(actor, source, opts) do
+      url =
+        retain_query(URL.repository(owner, slug) <> "/forks", conn.query_params, [{"sort", :sort}])
+
+      render_page(conn, page, :minimal_repository, actor, url, scopes)
+    else
+      false -> render_error(conn, :insufficient_scope, @fork_url, @private_repository_scopes)
+      {:error, reason} -> render_error(conn, reason, @fork_url, scopes)
+    end
+  end
+
+  def fork(conn, %{"owner" => owner, "repo" => slug}) do
+    with {:ok, %{actor: actor, api_key: key}} <- authenticate(conn),
+         {:ok, source} <-
+           ForgeRepos.fetch_authorized_repository(actor, owner, slug, :repository_read) do
+      scopes = mutation_scopes(source.visibility)
+
+      with :ok <- ForgeAccounts.APIScope.authorize(key, :repository_mutation, source.visibility),
+           {:ok, body, conn} <- RequestBody.read_json(conn, :ordinary, allow_empty: true),
+           {:ok, attrs} <-
+             RequestValidator.validate_fields(
+               body,
+               "Repository",
+               %{
+                 "name" => &is_binary/1,
+                 "organization" => &is_binary/1,
+                 "default_branch_only" => &is_boolean/1
+               },
+               []
+             ),
+           {:ok, target} <- fork_owner(actor, attrs),
+           {:ok, repo} <-
+             ForgeRepos.fork_repository(
+               actor,
+               source,
+               target,
+               attrs,
+               RequestContext.metadata(conn)
+             ) do
+        render_repository(conn, actor, repo, 202, scopes, @fork_url)
+      else
+        {:error, %Error{} = error, _, body_conn} -> render_error(body_conn, error, scopes)
+        {:error, reason} -> render_error(conn, reason, @fork_url, scopes)
+      end
+    else
+      {:error, reason} -> render_error(conn, reason, @fork_url, [])
+    end
+  end
+
+  defp fork_owner(actor, %{"organization" => slug}), do: resolve_organization_owner(actor, slug)
+  defp fork_owner(actor, _), do: resolve_personal_owner(actor)
+
   def create_for_authenticated_user(conn, _params) do
     with {:ok, %Authentication{actor: actor, api_key: api_key}} <- authenticate(conn),
          {:ok, %User{id: actor_id, kind: :user, state: :active} = owner} <-
@@ -473,11 +540,31 @@ defmodule FornacastAPI.RepositoryController do
         body =
           Serializer.render(conn.assigns.api_version, :full_repository, view, actor: actor)
 
+        body = add_fork_links(conn, actor, body, view.fork)
         Response.json(conn, status, body, accepted_scopes: accepted_scopes)
 
       {:error, reason} ->
         render_error(conn, reason, documentation_url, accepted_scopes)
     end
+  end
+
+  defp add_fork_links(_conn, _actor, body, nil), do: body
+
+  defp add_fork_links(conn, actor, body, edge) do
+    {ceiling, _} = account_list_access(conn.assigns[:api_auth])
+
+    Enum.reduce([parent: edge.parent_id, source: edge.source_id], body, fn {key, id}, result ->
+      with {:ok, ref} <- ForgeRepos.repository_view(actor, %Repository{id: id}),
+           true <- ref.repository.visibility == :public or ceiling == :all do
+        Map.put(
+          result,
+          key,
+          Serializer.render(conn.assigns.api_version, :repository, ref, actor: actor)
+        )
+      else
+        _ -> result
+      end
+    end)
   end
 
   defp authenticated_list_access(api_key) do

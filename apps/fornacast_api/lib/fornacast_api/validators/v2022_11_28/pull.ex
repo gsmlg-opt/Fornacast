@@ -8,6 +8,7 @@ defmodule FornacastAPI.Validators.V2022_11_28.Pull do
       %{
         "title" => &nonempty_string?/1,
         "head" => &nonempty_string?/1,
+        "head_repo" => &nonempty_string?/1,
         "base" => &nonempty_string?/1,
         "body" => &nullable_string?/1,
         "draft" => &is_boolean/1

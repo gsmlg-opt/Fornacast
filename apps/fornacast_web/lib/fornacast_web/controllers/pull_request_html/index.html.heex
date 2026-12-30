@@ -84,7 +84,7 @@
               )}
             </p>
             <p class="mt-2 font-mono text-xs text-on-surface-variant">
-              {branch_name(pull.head_ref)} → {branch_name(pull.base_ref)}
+              {head_name(pull)} → {branch_name(pull.base_ref)}
             </p>
           </div>
           <.dm_badge variant={state_variant(pull.issue.state)} soft size="sm">

@@ -41,6 +41,20 @@
         />
       </div>
 
+      <.dm_input
+        id="pull-fork-head"
+        name="pull[fork_head]"
+        label="Fork branch (optional)"
+        placeholder="owner:branch or owner/repository:branch"
+        value={form_value(@result.content.values, "fork_head")}
+      />
+
+      <div>
+        <.dm_btn type="submit" name="preview" value="true" {%{formnovalidate: true}}>
+          Compare branches
+        </.dm_btn>
+      </div>
+
       <section
         :if={@result.content.comparison}
         class="grid gap-3 bg-surface-container-high text-on-surface rounded-lg border border-outline-variant p-4"

@@ -89,6 +89,11 @@ defmodule FornacastWeb.PullRequestHTML do
     """
   end
 
+  def head_name(%{head_repository_name: source, head_ref: ref}) when is_binary(source),
+    do: "#{source}:#{branch_name(ref)}"
+
+  def head_name(pull), do: branch_name(pull.head_ref)
+
   def branch_name("refs/heads/" <> name), do: name
   def branch_name(name), do: name
 

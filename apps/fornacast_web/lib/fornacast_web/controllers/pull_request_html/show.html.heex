@@ -6,9 +6,7 @@
           <p class="text-xs text-on-surface-variant">Pull {@result.content.pull.issue.number}</p>
           <h2 class="text-lg font-semibold">{@result.content.pull.issue.title}</h2>
           <p class="mt-1 text-xs text-on-surface-variant">
-            {branch_name(@result.content.pull.head_ref)} → {branch_name(
-              @result.content.pull.base_ref
-            )}
+            {head_name(@result.content.pull)} → {branch_name(@result.content.pull.base_ref)}
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -216,7 +214,9 @@
       <.dm_alert
         :if={
           is_nil(@result.content.pull.merged_at) and
-            @result.content.pull.head_repository_id == @result.content.pull.repository_id and
+            (@result.content.pull.head_repository_id == @result.content.pull.repository_id or
+               (is_binary(Map.get(@result.content.pull, :head_repository_name)) and
+                  is_binary(Map.get(@result.content.pull.analysis, :merge_base_oid)))) and
             @result.content.pull.issue.state == :open and
             @result.content.pull.analysis.mergeable == false
         }

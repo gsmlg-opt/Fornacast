@@ -1,0 +1,326 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Fornacast collaboration extensions",
+    "version": "0.13.0",
+    "description": "Additional operations for both supported REST versions. Send a User-Agent header. Private repository reads require authorization."
+  },
+  "servers": [{"url": "/api/v3"}],
+  "security": [{"pat": []}],
+  "paths": {
+    "/repos/{owner}/{repo}/forks": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}],
+      "get": {
+        "operationId": "listForks",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Repository"}}}},
+            "headers": {"Link": {"description": "Navigation links when other pages exist.", "schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/page"}, {"$ref": "#/components/parameters/per_page"}, {"name": "sort", "in": "query", "required": false, "schema": {"type": "string", "enum": ["newest", "oldest"], "default": "newest"}}],
+        "security": [{}, {"pat": []}]
+      },
+      "post": {
+        "operationId": "createFork",
+        "responses": {
+          "202": {"description": "Accepted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Fork"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "requestBody": {"required": false, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ForkInput"}}}}
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{pull_number}/files": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}, {"$ref": "#/components/parameters/pull_number"}],
+      "get": {
+        "operationId": "listPullFiles",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/PullFile"}}}},
+            "headers": {"Link": {"description": "Navigation links when other pages exist.", "schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/page"}, {"$ref": "#/components/parameters/per_page"}],
+        "security": [{}, {"pat": []}]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{pull_number}/commits": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}, {"$ref": "#/components/parameters/pull_number"}],
+      "get": {
+        "operationId": "listCommits",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Commit"}}}},
+            "headers": {"Link": {"description": "Navigation links when other pages exist.", "schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/page"}, {"$ref": "#/components/parameters/per_page"}],
+        "security": [{}, {"pat": []}]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{pull_number}/reviews": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}, {"$ref": "#/components/parameters/pull_number"}],
+      "get": {
+        "operationId": "listReviews",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Review"}}}},
+            "headers": {"Link": {"description": "Navigation links when other pages exist.", "schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/page"}, {"$ref": "#/components/parameters/per_page"}],
+        "security": [{}, {"pat": []}]
+      },
+      "post": {
+        "operationId": "createReview",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Review"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReviewInput"}}}}
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{pull_number}/comments": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}, {"$ref": "#/components/parameters/pull_number"}],
+      "get": {
+        "operationId": "listComments",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Comment"}}}},
+            "headers": {"Link": {"description": "Navigation links when other pages exist.", "schema": {"type": "string"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "parameters": [{"$ref": "#/components/parameters/page"}, {"$ref": "#/components/parameters/per_page"}],
+        "security": [{}, {"pat": []}]
+      },
+      "post": {
+        "operationId": "createComment",
+        "responses": {
+          "201": {"description": "Created", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Comment"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommentInput"}}}}
+      }
+    },
+    "/repos/{owner}/{repo}/branches/{branch}/protection": {
+      "parameters": [{"$ref": "#/components/parameters/owner"}, {"$ref": "#/components/parameters/repo"}, {"$ref": "#/components/parameters/version"}, {"$ref": "#/components/parameters/branch"}],
+      "get": {
+        "operationId": "getBranchProtection",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Protection"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "security": [{}, {"pat": []}]
+      },
+      "put": {
+        "operationId": "putBranchProtection",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Protection"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProtectionInput"}}}}
+      },
+      "delete": {
+        "operationId": "deleteBranchProtection",
+        "responses": {"204": {"description": "No content"}, "default": {"$ref": "#/components/responses/Error"}}
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {"pat": {"type": "http", "scheme": "bearer"}},
+    "parameters": {
+      "owner": {"name": "owner", "in": "path", "required": true, "schema": {"type": "string"}},
+      "repo": {"name": "repo", "in": "path", "required": true, "schema": {"type": "string"}},
+      "pull_number": {"name": "pull_number", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}},
+      "branch": {"name": "branch", "in": "path", "required": true, "schema": {"type": "string"}},
+      "page": {"name": "page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "default": 1}},
+      "per_page": {"name": "per_page", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 30}},
+      "version": {"name": "X-GitHub-Api-Version", "in": "header", "required": false, "schema": {"type": "string", "enum": ["2022-11-28", "2026-03-10"]}}
+    },
+    "responses": {"Error": {"description": "Request failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}},
+    "schemas": {
+      "GitOid": {"type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"},
+      "Error": {
+        "type": "object",
+        "properties": {"message": {"type": "string"}, "documentation_url": {"type": "string"}, "errors": {"type": "array", "items": {"type": "object"}}},
+        "required": ["message"]
+      },
+      "ForkInput": {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "organization": {"type": "string"}, "default_branch_only": {"type": "boolean", "default": false}},
+        "additionalProperties": false
+      },
+      "Repository": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "name": {"type": "string"},
+          "full_name": {"type": "string"},
+          "fork": {"type": "boolean"},
+          "forks_count": {"type": "integer", "minimum": 0},
+          "private": {"type": "boolean"},
+          "default_branch": {"type": "string"},
+          "html_url": {"type": "string"}
+        },
+        "required": ["id", "name", "full_name", "fork", "forks_count", "private", "default_branch", "html_url"]
+      },
+      "Fork": {
+        "allOf": [{"$ref": "#/components/schemas/Repository"}, {"type": "object", "properties": {"fork": {"const": true}, "parent": {"$ref": "#/components/schemas/Repository"}, "source": {"$ref": "#/components/schemas/Repository"}}, "required": ["fork"]}]
+      },
+      "PullFile": {
+        "type": "object",
+        "properties": {
+          "sha": {"$ref": "#/components/schemas/GitOid"},
+          "filename": {"type": "string"},
+          "status": {"type": "string"},
+          "additions": {"type": "integer", "minimum": 0},
+          "deletions": {"type": "integer", "minimum": 0},
+          "changes": {"type": "integer", "minimum": 0},
+          "raw_url": {"type": "string"},
+          "blob_url": {"type": "string"},
+          "contents_url": {"type": "string"}
+        },
+        "required": ["sha", "filename", "status", "additions", "deletions", "changes", "raw_url", "blob_url", "contents_url"]
+      },
+      "Commit": {
+        "type": "object",
+        "properties": {
+          "sha": {"$ref": "#/components/schemas/GitOid"},
+          "url": {"type": "string"},
+          "html_url": {"type": "string"},
+          "commit": {
+            "type": "object",
+            "properties": {
+              "message": {"type": "string"},
+              "tree": {
+                "type": "object",
+                "properties": {"sha": {"$ref": "#/components/schemas/GitOid"}, "url": {"type": "string"}},
+                "required": ["sha", "url"]
+              }
+            },
+            "required": ["message", "tree"]
+          },
+          "parents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {"sha": {"$ref": "#/components/schemas/GitOid"}, "url": {"type": "string"}, "html_url": {"type": "string"}},
+              "required": ["sha", "url", "html_url"]
+            }
+          }
+        },
+        "required": ["sha", "url", "html_url", "commit", "parents"]
+      },
+      "LineInput": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+          "side": {"type": "string", "enum": ["LEFT", "RIGHT"], "default": "RIGHT"},
+          "body": {"type": "string", "minLength": 1}
+        },
+        "required": ["path", "line", "body"]
+      },
+      "CommentInput": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+          "side": {"type": "string", "enum": ["LEFT", "RIGHT"], "default": "RIGHT"},
+          "body": {"type": "string", "minLength": 1},
+          "commit_id": {"$ref": "#/components/schemas/GitOid"},
+          "diff_page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}
+        },
+        "required": ["path", "line", "body"]
+      },
+      "ReviewInput": {
+        "type": "object",
+        "properties": {
+          "event": {"type": "string", "enum": ["COMMENT", "APPROVE", "REQUEST_CHANGES"]},
+          "body": {"type": "string"},
+          "comments": {"type": "array", "items": {"$ref": "#/components/schemas/LineInput"}, "maxItems": 50},
+          "commit_id": {"$ref": "#/components/schemas/GitOid"},
+          "diff_page": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 1}
+        },
+        "required": ["event"],
+        "description": "Except for APPROVE, supply a nonblank body or one or more comments. Each line must be present on the selected diff page."
+      },
+      "Review": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "user": {
+            "anyOf": [{"type": "object", "properties": {"id": {"type": "integer", "minimum": 1}, "login": {"type": "string"}, "url": {"type": "string"}, "type": {"type": "string"}}, "required": ["id", "login", "url", "type"]}, {"type": "null"}]
+          },
+          "body": {"type": "string"},
+          "commit_id": {"$ref": "#/components/schemas/GitOid"},
+          "pull_request_url": {"type": "string"},
+          "state": {"type": "string", "enum": ["COMMENTED", "APPROVED", "CHANGES_REQUESTED"]},
+          "submitted_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["id", "user", "body", "commit_id", "pull_request_url", "state", "submitted_at"]
+      },
+      "Comment": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "user": {
+            "anyOf": [{"type": "object", "properties": {"id": {"type": "integer", "minimum": 1}, "login": {"type": "string"}, "url": {"type": "string"}, "type": {"type": "string"}}, "required": ["id", "login", "url", "type"]}, {"type": "null"}]
+          },
+          "body": {"type": "string", "minLength": 1},
+          "commit_id": {"$ref": "#/components/schemas/GitOid"},
+          "pull_request_url": {"type": "string"},
+          "path": {"type": "string"},
+          "line": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+          "side": {"type": "string", "enum": ["LEFT", "RIGHT"], "default": "RIGHT"},
+          "pull_request_review_id": {"type": "integer", "minimum": 1},
+          "original_line": {"type": "integer", "minimum": 1},
+          "original_commit_id": {"$ref": "#/components/schemas/GitOid"},
+          "created_at": {"type": "string", "format": "date-time"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        },
+        "required": ["id", "user", "body", "commit_id", "pull_request_url", "path", "line", "side", "pull_request_review_id", "original_line", "original_commit_id", "created_at", "updated_at"]
+      },
+      "ProtectionInput": {
+        "type": "object",
+        "properties": {
+          "required_pull_request_reviews": {
+            "type": "object",
+            "properties": {"required_approving_review_count": {"type": "integer", "minimum": 0, "maximum": 6}, "dismiss_stale_reviews": {"const": true}},
+            "required": ["required_approving_review_count"],
+            "additionalProperties": false
+          },
+          "enforce_admins": {"const": true},
+          "restrictions": {"type": "null"},
+          "required_status_checks": {"type": "null"}
+        },
+        "required": ["required_pull_request_reviews"],
+        "additionalProperties": false
+      },
+      "Protection": {
+        "type": "object",
+        "properties": {
+          "required_pull_request_reviews": {
+            "type": "object",
+            "properties": {"required_approving_review_count": {"type": "integer", "minimum": 0, "maximum": 6}, "dismiss_stale_reviews": {"const": true}},
+            "required": ["required_approving_review_count", "dismiss_stale_reviews"]
+          },
+          "enforce_admins": {"type": "object", "properties": {"enabled": {"const": true}}, "required": ["enabled"]},
+          "allow_force_pushes": {"type": "object", "properties": {"enabled": {"const": false}}, "required": ["enabled"]},
+          "allow_deletions": {"type": "object", "properties": {"enabled": {"const": false}}, "required": ["enabled"]}
+        },
+        "required": ["required_pull_request_reviews", "enforce_admins", "allow_force_pushes", "allow_deletions"]
+      }
+    }
+  }
+}

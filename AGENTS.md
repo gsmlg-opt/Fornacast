@@ -27,7 +27,8 @@ One-time imports include release binaries. Explicitly enrolled permanent PAT
 mirrors synchronize branches, tags and reachable LFS objects. Wiki repositories
 and release binaries remain outside permanent mirroring. See the README for the
 separate scope of saved-credential organization sync and GitHub App acceptance.
-CI, packages and forks remain outside the current release scope. Write-side
+Local forks support cross-repository pulls in a common public network.
+CI and packages remain outside the current release scope. Write-side
 policy rejects force-push and branch/tag deletion.
 
 `git_lfs` and `forge_releases` share the `forge_blobs` LocalCAS store. PostgreSQL
@@ -197,7 +198,7 @@ Fornacast/
   database; these storage roles are independent.
 - Committing local DB files (`*.db*`), `_build/`, `deps/`, `node_modules/`, NIF `target/`, or secrets from `.env`.
 - Broad refactors unrelated to the task; keep diffs scoped and minimal.
-- Implementing out-of-scope forge features (packages, CI, forks) unless explicitly requested.
+- Implementing out-of-scope forge features (packages, CI) unless explicitly requested.
 - Bypassing `Fornacast.Access` / collaborator-org role checks.
 
 **DuskMoon gaps**

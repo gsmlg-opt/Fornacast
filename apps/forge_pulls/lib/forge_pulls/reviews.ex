@@ -115,7 +115,7 @@ defmodule ForgePulls.Reviews do
          :ok <- check_commit(attrs["commit_id"], pull.head_sha),
          :ok <- anchors(repository, pull, actor, comments, attrs) do
       ForgeRepos.with_write_fence(repository, :merge, fn path, remaining ->
-        with :ok <- verify_head(path, pull, remaining) do
+        with :ok <- verify_head(repository, path, pull, remaining) do
           Repo.transact(fn ->
             with %Issue{state: :open} = issue <-
                    Repo.one(from i in Issue, where: i.id == ^pull.issue_id, lock: "FOR UPDATE"),
@@ -146,7 +146,9 @@ defmodule ForgePulls.Reviews do
                        "head_sha" => pull.head_sha,
                        "decision" => Atom.to_string(state),
                        "line_comments" => length(comments)
-                     }, request_metadata: metadata) do
+                     },
+                     request_metadata: metadata
+                   ) do
               lines =
                 Enum.map(comments, fn c ->
                   Repo.insert!(%ReviewComment{
@@ -174,15 +176,32 @@ defmodule ForgePulls.Reviews do
 
   def submit(_, _, _, _, _), do: {:error, :forbidden}
 
-  defp verify_head(path, %{head_repository_id: id, repository_id: id} = pull, remaining) do
+  defp verify_head(%{id: id}, path, %{head_repository_id: id} = pull, remaining),
+    do: verify_ref(path, pull, remaining)
+
+  defp verify_head(repository, _path, pull, remaining) do
+    deadline = System.monotonic_time(:millisecond) + remaining
+
+    with {:ok, head} <-
+           ForgeRepos.Fork.public_head(repository, pull.head_repository_id, nil, :repository_read) do
+      ForgeRepos.with_repository_read(head, deadline, fn handle ->
+        verify_ref(
+          ForgeRepos.repository_read_path(handle),
+          pull,
+          deadline - System.monotonic_time(:millisecond)
+        )
+      end)
+    else
+      _ -> {:error, :forbidden}
+    end
+  end
+
+  defp verify_ref(path, pull, remaining) do
     case GitCore.exact_ref(path, pull.head_ref, deadline_ms: remaining) do
       {:ok, head} when head == pull.head_sha -> :ok
       _ -> {:error, :ref_conflict}
     end
   end
-
-  defp verify_head(_path, %{head_repository_id: id}, _) when is_integer(id), do: :ok
-  defp verify_head(_, _, _), do: {:error, :forbidden}
 
   defp validate(attrs) do
     state = @events[attrs["event"]]

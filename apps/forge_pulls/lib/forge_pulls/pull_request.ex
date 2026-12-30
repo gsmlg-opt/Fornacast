@@ -13,6 +13,7 @@ defmodule ForgePulls.PullRequest do
     field :issue_id, :integer
     field :repository_id, :integer
     field :head_repository_id, :integer
+    field :head_repository_name, :string, virtual: true
     field :draft, :boolean, default: false
     field :head_ref, :string
     field :base_ref, :string
@@ -32,11 +33,15 @@ defmodule ForgePulls.PullRequest do
     timestamps(type: :utc_datetime)
   end
 
-  def create_changeset(%__MODULE__{id: nil} = pull_request, attrs) do
+  def create_changeset(pull, attrs), do: create_changeset(pull, attrs, nil)
+
+  # The domain resolves this argument after checking the fork network and
+  # source writer. A caller-supplied head_repository_id in attrs is ignored.
+  def create_changeset(%__MODULE__{id: nil} = pull_request, attrs, trusted_head_id) do
     pull_request
     |> cast(attrs, [:issue_id, :repository_id, :head_ref, :base_ref, :head_sha, :base_sha, :draft])
     |> validate_repository_identity(pull_request.repository_id)
-    |> same_repository_head()
+    |> set_head_repository(trusted_head_id)
     |> validate_required([
       :issue_id,
       :repository_id,
@@ -52,7 +57,7 @@ defmodule ForgePulls.PullRequest do
     |> foreign_key_constraint(:head_repository_id)
   end
 
-  def create_changeset(%__MODULE__{} = pull_request, _attrs) do
+  def create_changeset(%__MODULE__{} = pull_request, _attrs, _head_id) do
     pull_request
     |> change()
     |> add_error(:base, "cannot create a persisted pull request")
@@ -120,8 +125,8 @@ defmodule ForgePulls.PullRequest do
     |> foreign_key_constraint(:head_repository_id)
   end
 
-  defp same_repository_head(changeset),
-    do: put_change(changeset, :head_repository_id, get_field(changeset, :repository_id))
+  defp set_head_repository(changeset, id),
+    do: put_change(changeset, :head_repository_id, id || get_field(changeset, :repository_id))
 
   defp put_import_head_identity(changeset, head_repository_id) do
     cond do

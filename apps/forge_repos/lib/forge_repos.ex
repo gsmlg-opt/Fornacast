@@ -11,6 +11,7 @@ defmodule ForgeRepos do
 
   alias ForgeRepos.{
     Collaborator,
+    Fork,
     GitWriteOperation,
     Repository,
     RepositoryReadHandle,
@@ -301,6 +302,151 @@ defmodule ForgeRepos do
 
   def create_api_repository(_actor, _owner, _attrs, _request_metadata),
     do: {:error, :forbidden}
+
+  @doc "Copies public refs into a new, independently owned bare repository before publication."
+  def fork_repository(%User{} = actor, %Repository{} = source, owner, attrs, metadata)
+      when is_map(attrs) and is_map(metadata) do
+    with {:ok, actor} <- active_actor(actor),
+         {:ok, owner_ref} <- owner_reference(owner),
+         {:ok, _} <- authorize_repository_create(Repo, actor, owner_ref),
+         {:ok, parent} <- fork_source(actor, source),
+         {:ok, only_default} <- boolean_attr(attrs, :default_branch_only, false),
+         {:ok, params} <-
+           normalize_api_create(%{
+             name: Map.get(attrs, "name", Map.get(attrs, :name, parent.slug)),
+             visibility: to_string(parent.visibility),
+             default_branch: parent.default_branch
+           }) do
+      storage = generate_storage_path(owner_ref.id, params.slug)
+
+      changeset =
+        Repository.api_create_changeset(
+          %Repository{
+            owner_user_id: owner_ref.id,
+            storage_path: storage,
+            last_pushed_at: parent.last_pushed_at
+          },
+          Map.delete(params, :auto_init)
+        )
+
+      with {:ok, target} <- Changeset.apply_action(changeset, :insert) do
+        result =
+          with_repository_read(parent, System.monotonic_time(:millisecond) + 60_000, fn handle ->
+            with {:ok, target_path} <- init_repository_storage(target),
+                 :ok <-
+                   GitCore.LocalTransfer.fork(
+                     repository_read_path(handle),
+                     target_path,
+                     if(only_default, do: parent.default_branch),
+                     System.monotonic_time(:millisecond) + 60_000
+                   ) do
+              publish_fork(actor, parent, owner_ref, changeset, only_default, metadata)
+            else
+              _ -> {:error, {:unavailable, :storage_unavailable}}
+            end
+          end)
+
+        case result do
+          {:ok, repo} ->
+            {:ok, repo}
+
+          {:error, _} = error ->
+            cleanup_generated_storage(storage)
+            error
+        end
+      else
+        {:error, errors} -> {:error, {:validation, repository_changeset_errors(errors)}}
+      end
+    end
+  end
+
+  def fork_repository(_, _, _, _, _), do: {:error, :forbidden}
+
+  defp fork_source(actor, source) do
+    with {:ok, parent} <- fetch_authorized_repository_by_id(actor, source.id, :repository_read),
+         true <- parent.generation == source.generation and parent.visibility == source.visibility,
+         true <-
+           parent.visibility == :public or
+             Fornacast.Access.allowed?(actor, :repository_admin, parent) do
+      {:ok, parent}
+    else
+      false -> {:error, :forbidden}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp publish_fork(actor, parent, owner_ref, changeset, only_default, metadata) do
+    Multi.new()
+    |> Multi.run(:authorization, fn repo, _ ->
+      with {:ok, authorized} <- authorize_repository_create(repo, actor, owner_ref),
+           %Repository{} <-
+             repo.one(from row in Repository, where: row.id == ^parent.id, lock: "FOR SHARE"),
+           {:ok, current} <- fork_source(authorized.actor, parent),
+           true <-
+             current.write_version == parent.write_version and
+               current.default_branch == parent.default_branch do
+        {:ok, authorized}
+      else
+        {:error, _} = error -> error
+        _ -> {:error, {:conflict, "Source changed during fork"}}
+      end
+    end)
+    |> Multi.insert(:repository, changeset)
+    |> Multi.run(:fork, fn repo, %{repository: child} ->
+      Fork.insert(repo, parent, child, only_default)
+    end)
+    |> DomainOutbox.record_multi(:outbox_event, fn %{repository: child} ->
+      repository_event_attrs(child, "repository.created", metadata)
+    end)
+    |> Audit.record_multi(
+      :audit,
+      actor,
+      "repository.forked",
+      "repository",
+      fn %{repository: child} -> child.id end,
+      %{"parent_id" => parent.id, "result" => "success"},
+      request_metadata: safe_request_metadata(metadata)
+    )
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{repository: repo}} ->
+        {:ok, repo}
+
+      {:error, :authorization, reason, _} ->
+        {:error, reason}
+
+      {:error, :repository, %Changeset{} = errors, _} ->
+        {:error, {:validation, repository_changeset_errors(errors)}}
+
+      _ ->
+        {:error, {:unavailable, :storage_unavailable}}
+    end
+  end
+
+  def list_forks(actor, source, opts) do
+    with {:ok, parent} <- fetch_authorized_repository_by_id(actor, source.id, :repository_read),
+         {:ok, page} <- positive_integer(Keyword.get(opts, :page, 1)),
+         {:ok, per_page} <- positive_integer(Keyword.get(opts, :per_page, 30)),
+         true <- per_page <= 100,
+         sort when sort in ["newest", "oldest"] <- Keyword.get(opts, :sort, "newest") do
+      query =
+        visible_forks(
+          [parent.id],
+          canonical_read_actor(actor),
+          Keyword.get(opts, :visibility_ceiling, :all)
+        )
+
+      load_repository_view_page(actor, query, %{
+        page: page,
+        per_page: per_page,
+        sort: :created,
+        direction: if(sort == "newest", do: :desc, else: :asc)
+      })
+    else
+      {:error, _} = error -> error
+      _ -> validation_result("sort", :invalid)
+    end
+  end
 
   @spec update_api_repository(User.t(), Repository.t(), map(), map()) ::
           {:ok, Repository.t()} | {:error, api_error()}
@@ -1842,6 +1988,8 @@ defmodule ForgeRepos do
          repository: repository_read_repository(handle),
          owner: owner,
          permissions: repository_permissions(actor, context),
+         fork: context.fork,
+         forks_count: context.forks_count,
          size_kib: div(bytes + 1023, 1024)
        }}
     end
@@ -2330,10 +2478,25 @@ defmodule ForgeRepos do
   end
 
   defp apply_organization_account_type(query, :all), do: query
-  defp apply_organization_account_type(query, :sources), do: query
+
+  defp apply_organization_account_type(query, :sources),
+    do:
+      where(
+        query,
+        [repository],
+        repository.id not in subquery(from edge in Fork, select: edge.repository_id)
+      )
+
+  defp apply_organization_account_type(query, :forks),
+    do:
+      where(
+        query,
+        [repository],
+        repository.id in subquery(from edge in Fork, select: edge.repository_id)
+      )
 
   defp apply_organization_account_type(query, type)
-       when type in [:forks, :internal, :member] do
+       when type in [:internal, :member] do
     where(query, [_repository], false)
   end
 
@@ -2446,67 +2609,15 @@ defmodule ForgeRepos do
   defp load_repository_contexts([], _actor), do: %{}
 
   defp load_repository_contexts(repository_ids, actor) do
-    actor
-    |> repository_context_rows(repository_ids)
-    |> Enum.reduce(%{}, fn
-      {repository, %User{kind: :user} = owner, nil, organization_role, collaborator_role},
-      contexts ->
-        put_repository_context(
-          contexts,
-          repository,
-          owner,
-          organization_role,
-          collaborator_role
-        )
+    actor_id = if actor, do: actor.id, else: -1
 
-      {repository, %User{kind: :organization}, %Organization{kind: :organization} = owner,
-       organization_role, collaborator_role},
-      contexts ->
-        put_repository_context(
-          contexts,
-          repository,
-          owner,
-          organization_role,
-          collaborator_role
-        )
+    # Include ancestry and permission-filtered counts in the existing page query.
+    # Do not open an extra read handle or load all children of a large network.
+    counts =
+      visible_forks(repository_ids, actor, :all)
+      |> group_by([_repo, _owner, edge], edge.parent_id)
+      |> select([repo, _owner, edge], %{parent_id: edge.parent_id, total: count(repo.id)})
 
-      _row, contexts ->
-        contexts
-    end)
-  end
-
-  defp repository_context_rows(nil, repository_ids) do
-    repository_ids
-    |> repository_context_query()
-    |> select([repository, owner, organization], {repository, owner, organization})
-    |> Repo.all()
-    |> Enum.map(fn {repository, owner, organization} ->
-      {repository, owner, organization, nil, nil}
-    end)
-  end
-
-  defp repository_context_rows(%User{id: actor_id}, repository_ids) do
-    repository_ids
-    |> repository_context_query()
-    |> join(:left, [repository, _owner, _organization], membership in OrganizationMember,
-      on:
-        membership.organization_id == repository.owner_user_id and
-          membership.user_id == ^actor_id
-    )
-    |> join(
-      :left,
-      [repository, _owner, _organization, _membership],
-      collaborator in Collaborator,
-      on: collaborator.repository_id == repository.id and collaborator.user_id == ^actor_id
-    )
-    |> select(
-      [repository, owner, organization, membership, collaborator],
-      {repository, owner, organization, membership.role, collaborator.role}
-    )
-    |> Repo.all()
-  end
-
-  defp repository_context_query(repository_ids) do
     ready_repository()
     |> join(:inner, [repository], owner in User, on: owner.id == repository.owner_user_id)
     |> join(:left, [_repository, owner], organization in Organization,
@@ -2514,26 +2625,49 @@ defmodule ForgeRepos do
         organization.id == owner.id and owner.kind == :organization and
           organization.kind == :organization and organization.state == :active
     )
-    |> where(
-      [repository, owner, _organization],
-      repository.id in ^repository_ids and owner.state == :active and
-        owner.kind in [:user, :organization]
+    |> join(:left, [repository], membership in OrganizationMember,
+      on:
+        membership.organization_id == repository.owner_user_id and membership.user_id == ^actor_id
     )
+    |> join(:left, [repository], collaborator in Collaborator,
+      on: collaborator.repository_id == repository.id and collaborator.user_id == ^actor_id
+    )
+    |> join(:left, [repository], edge in Fork, on: edge.repository_id == repository.id)
+    |> join(:left, [repository], counts in subquery(counts),
+      on: counts.parent_id == repository.id
+    )
+    |> where(
+      [repository, owner, organization],
+      repository.id in ^repository_ids and owner.state == :active and
+        (owner.kind == :user or not is_nil(organization.id))
+    )
+    |> select(
+      [repository, owner, organization, membership, collaborator, edge, counts],
+      {owner, organization,
+       %{
+         repository: repository,
+         organization_role: membership.role,
+         collaborator_role: collaborator.role,
+         fork: edge,
+         forks_count: coalesce(counts.total, 0)
+       }}
+    )
+    |> Repo.all()
+    |> Map.new(fn {user, organization, context} ->
+      {context.repository.id, Map.put(context, :owner, organization || user)}
+    end)
   end
 
-  defp put_repository_context(
-         contexts,
-         repository,
-         owner,
-         organization_role,
-         collaborator_role
-       ) do
-    Map.put(contexts, repository.id, %{
-      repository: repository,
-      owner: owner,
-      organization_role: organization_role,
-      collaborator_role: collaborator_role
-    })
+  defp visible_forks(parent_ids, actor, ceiling) do
+    candidates =
+      from edge in Fork, where: edge.parent_id in ^parent_ids, select: edge.repository_id
+
+    visible = visible_repository_ids(candidates, actor, ceiling)
+
+    ready_repository()
+    |> join(:inner, [repository], owner in User, on: owner.id == repository.owner_user_id)
+    |> join(:inner, [repository], edge in Fork, on: edge.repository_id == repository.id)
+    |> where([repository, owner], repository.id in subquery(visible) and owner.state == :active)
   end
 
   defp order_repository_query(query, :full_name, :asc) do
@@ -2903,6 +3037,9 @@ defmodule ForgeRepos do
     cond do
       not changeset.valid? ->
         {:error, {:validation, repository_changeset_errors(changeset)}}
+
+      Changeset.get_change(changeset, :visibility) != nil and Repo.get(Fork, repository.id) != nil ->
+        validation_result("visibility", :invalid)
 
       branch = Changeset.get_change(changeset, :default_branch) ->
         validate_changed_default_branch(repository, branch, changeset)

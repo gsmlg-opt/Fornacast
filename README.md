@@ -34,8 +34,9 @@ The web UI uses DuskMoon Web 2.8. The Phoenix components (`duskmoon_phoenix` on 
 - `/health` endpoint and automatic boot migrations.
 - A separate GitHub-compatible REST listener (`/api/v3`), started with the web application.
 - Read-only GraphQL (`/api/graphql`) and public discovery (`/.well-known/fornacast`) on the API listener.
+- [Local forks and cross-repository pull requests](docs/forks.md) within a public fork network.
 
-Out of scope for this release: CI, packages, and forks.
+CI and packages remain outside this release.
 The GitHub importer remains the bootstrap engine used by one-time imports and
 the current PAT organization synchronization path.
 GitHub imports include LFS objects reachable from imported branches and tags;

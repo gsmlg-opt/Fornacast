@@ -548,6 +548,33 @@ defmodule FornacastWeb.PullRequestControllerTest do
     assert Map.keys(metadata) |> Enum.sort() == [:ip_address, :request_id, :user_agent]
   end
 
+  test "fork comparison and creation prefer the qualified head without losing the form", %{
+    bob: bob
+  } do
+    fields = %{
+      "head" => "main",
+      "base" => "main",
+      "fork_head" => "bob/child:main",
+      "title" => "Fork work",
+      "body" => "Keep this"
+    }
+
+    preview = submit_with_csrf(bob, %{"preview" => "true", "pull" => fields})
+    assert html_response(preview, 200) =~ "data-pull-compare"
+    assert preview.resp_body =~ "bob/child:main"
+    assert preview.resp_body =~ "Keep this"
+    assert mutation_calls() == []
+
+    assert {:compare, [_, _, "bob/child:main", "main", []]} =
+             Enum.find(TestPulls.calls(), &match?({:compare, _}, &1))
+
+    conn = submit_with_csrf(bob, %{"pull" => fields})
+    assert redirected_to(conn) == "/alice/public-repo/pulls/12"
+    assert [{:create_pull_request, [_, _, attrs, _]}] = mutation_calls()
+    assert attrs["head"] == "bob/child:main"
+    refute Map.has_key?(attrs, "fork_head")
+  end
+
   test "creation validation retains title body and branch values", %{bob: bob} do
     TestPulls.respond(
       :create_pull_request,

@@ -77,8 +77,8 @@ defmodule FornacastAPI.PullContractTest do
           {:pull_create, %{"title" => "x", "head" => "h"}, "base", :missing_field},
           {:pull_create, %{"title" => "x", "head" => "h", "base" => "b", "draft" => "false"},
            "draft", :invalid},
-          {:pull_create, %{"title" => "x", "head" => "h", "base" => "b", "head_repo" => "x"},
-           "head_repo", :unprocessable},
+          {:pull_create, %{"title" => "x", "head" => "h", "base" => "b", "head_repo" => ""},
+           "head_repo", :invalid},
           {:pull_create, %{"title" => "x", "head" => "h", "base" => "b", "issue" => 1}, "issue",
            :unprocessable},
           {:pull_create,
@@ -131,6 +131,16 @@ defmodule FornacastAPI.PullContractTest do
     assert %Error{status: 409, message: "Conflict"} = Error.from_domain(:head_changed, docs)
     assert %Error{status: 409, message: "Conflict"} = Error.from_domain(:ref_conflict, docs)
     assert %Error{status: 503} = Error.from_domain({:unavailable, :deadline}, docs)
+
+    for {reason, field} <- [
+          invalid_head: "head",
+          invalid_base: "base",
+          head_equals_base: "head",
+          cross_repository_head: "head"
+        ] do
+      assert %Error{status: 422, errors: [%{field: ^field, code: :invalid}]} =
+               Error.from_domain(reason, docs)
+    end
   end
 
   test "pull serializers render loaded issue assignees for the selected version" do

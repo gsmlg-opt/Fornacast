@@ -23,7 +23,8 @@ defmodule ForgePulls.Mutations do
           issue_id: issue.id,
           repository_id: repository.id,
           draft: Map.get(attrs, "draft", Map.get(attrs, :draft, false))
-        })
+        }),
+        Map.get(refs, :head_repository_id)
       )
       |> Ecto.Changeset.put_change(:mergeable, nil)
       |> Ecto.Changeset.put_change(:mergeable_state, :unknown)
@@ -149,7 +150,7 @@ defmodule ForgePulls do
   import Ecto.Query
 
   alias ForgeIssues.{Comment, Issue}
-  alias ForgePulls.{MergeOperation, MergeRecovery, PullRequest}
+  alias ForgePulls.{ForkHead, MergeOperation, MergeRecovery, PullRequest}
   alias Fornacast.{Audit, Page, Repo}
 
   @oid_regex ~r/\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/
@@ -328,10 +329,17 @@ defmodule ForgePulls do
     result =
       with {:ok, repository} <- canonical_read_repository(repository, actor) do
         with_read_path(repository, fn path ->
-          with {:ok, head_ref} <- head_ref(repository, head),
+          with {:ok, head_id, head_ref} <-
+                 head_ref(
+                   repository,
+                   actor,
+                   head,
+                   Keyword.get(opts, :head_repo),
+                   :repository_write
+                 ),
                {:ok, base_ref} <- branch_ref(base, :invalid_base),
-               :ok <- distinct_refs(head_ref, base_ref),
-               {:ok, head_snapshot} <- resolve_ref_path(path, head_ref, :invalid_head),
+               :ok <- distinct_refs(repository.id, head_id, head_ref, base_ref),
+               {:ok, head_snapshot} <- resolve_head(repository, head_id, path, head_ref),
                {:ok, base_snapshot} <- resolve_ref_path(path, base_ref, :invalid_base),
                {:ok, analysis} <- pull_analysis_path(path, base_snapshot, head_snapshot, opts) do
             {:ok,
@@ -435,7 +443,9 @@ defmodule ForgePulls do
   def comparison_statistics(repository, %PullRequest{} = pull, actor, deadline) do
     with %{merge_base_oid: ancestor, head_oid: head} = analysis when is_binary(ancestor) <-
            pull.analysis,
-         true <- repository.id == pull.repository_id and pull.head_repository_id == repository.id,
+         true <-
+           repository.id == pull.repository_id and
+             ForkHead.available?(repository, pull.head_repository_id),
          true <- deadline > System.monotonic_time(:millisecond),
          {:ok, canonical} <- canonical_read_repository(repository, actor),
          true <- canonical.id == repository.id,
@@ -565,10 +575,13 @@ defmodule ForgePulls do
     with %ForgeAccounts.User{} = actor <- actor,
          {:ok, repository} <- canonical_read_repository(repository, actor),
          :ok <- validate_draft(attrs),
-         {:ok, refs} <- resolve_creation_refs(repository, attrs) do
+         {:ok, refs} <- resolve_creation_refs(repository, actor, attrs) do
       Ecto.Multi.new()
       |> Ecto.Multi.run(:authorization, fn repo, _ ->
-        authorize_create(repo, actor.id, repository.id)
+        with {:ok, context} <- authorize_create(repo, actor.id, repository.id),
+             :ok <-
+               ForkHead.reauthorize(context.repository, refs.head_repository_id, context.actor),
+             do: {:ok, context}
       end)
       |> Ecto.Multi.merge(fn %{
                                authorization: %{
@@ -756,7 +769,7 @@ defmodule ForgePulls do
     with {:ok, context} <-
            authorize_merge(context.actor, context.repository, context.pull),
          :ok <- merge_allowed(context),
-         {:ok, head_oid} <- exact_ref(repository_path, context.pull.head_ref, absolute_deadline),
+         {:ok, head_oid} <- merge_head(context, repository_path, absolute_deadline),
          {:ok, base_oid} <- exact_ref(repository_path, context.pull.base_ref, absolute_deadline),
          :ok <- expected_head(attrs.sha, head_oid),
          :ok <-
@@ -820,7 +833,7 @@ defmodule ForgePulls do
            ),
          :ok <- same_pull_refs(pull, expected_pull),
          %Issue{kind: :pull_request} = issue <- current_issue(pull.issue_id, repository),
-         true <- pull.head_repository_id == repository.id,
+         true <- ForkHead.available?(repository, pull.head_repository_id),
          true <- Fornacast.Access.allowed?(actor, :repository_write, repository),
          :ok <- require_unmirrored_merge(repository.id) do
       {:ok, %{actor: actor, repository: repository, pull: pull, issue: issue}}
@@ -860,6 +873,27 @@ defmodule ForgePulls do
 
   defp merge_allowed(%{issue: %{state: state}}) when state != :open, do: {:error, :conflict}
   defp merge_allowed(_context), do: :ok
+
+  defp merge_head(
+         %{repository: %{id: id}, pull: %{head_repository_id: id} = pull},
+         path,
+         deadline
+       ),
+       do: exact_ref(path, pull.head_ref, deadline)
+
+  defp merge_head(%{repository: repository, pull: pull}, path, deadline) do
+    with {:ok, snapshot} <-
+           ForkHead.snapshot(
+             repository,
+             pull.head_repository_id,
+             pull.head_ref,
+             path,
+             deadline,
+             :locked
+           ),
+         :ok <- expected_head(pull.head_sha, snapshot.oid),
+         do: {:ok, snapshot.oid}
+  end
 
   defp exact_ref(repository_path, ref, absolute_deadline) do
     with {:ok, remaining} <- remaining_ms(absolute_deadline) do
@@ -1099,14 +1133,28 @@ defmodule ForgePulls do
     if remaining > 0, do: {:ok, remaining}, else: {:error, {:unavailable, :write_timeout}}
   end
 
-  defp resolve_creation_refs(repository, attrs) do
+  defp resolve_creation_refs(repository, actor, attrs) do
     with_read_path(repository, fn path ->
-      with {:ok, head_ref} <- head_ref(repository, attr(attrs, "head")),
+      with {:ok, head_id, head_ref} <-
+             head_ref(
+               repository,
+               actor,
+               attr(attrs, "head"),
+               attr(attrs, "head_repo"),
+               :repository_write
+             ),
            {:ok, base_ref} <- branch_ref(attr(attrs, "base"), :invalid_base),
-           :ok <- distinct_refs(head_ref, base_ref),
-           {:ok, head} <- resolve_ref_path(path, head_ref, :invalid_head),
-           {:ok, base} <- resolve_ref_path(path, base_ref, :invalid_base) do
-        {:ok, %{head_ref: head.ref, base_ref: base.ref, head_sha: head.oid, base_sha: base.oid}}
+           :ok <- distinct_refs(repository.id, head_id, head_ref, base_ref),
+           {:ok, base} <- resolve_ref_path(path, base_ref, :invalid_base),
+           {:ok, head} <- resolve_head(repository, head_id, path, head_ref) do
+        {:ok,
+         %{
+           head_repository_id: head_id,
+           head_ref: head.ref,
+           base_ref: base.ref,
+           head_sha: head.oid,
+           base_sha: base.oid
+         }}
       end
     end)
   end
@@ -1156,23 +1204,51 @@ defmodule ForgePulls do
     end)
   end
 
-  defp head_ref(repository, value) when is_binary(value) do
+  defp head_ref(repository, actor, value, head_repo, permission) when is_binary(value) do
     case String.split(String.trim(value), ":", parts: 2) do
-      [branch] ->
-        branch_ref(branch, :invalid_head)
+      [branch] when is_nil(head_repo) ->
+        with {:ok, ref} <- branch_ref(branch, :invalid_head), do: {:ok, repository.id, ref}
 
       [owner, branch] ->
-        case public_owner(String.trim(owner)) do
-          {:ok, %{id: owner_id}} when owner_id == repository.owner_user_id ->
-            branch_ref(branch, :invalid_head)
-
-          _ ->
-            {:error, :cross_repository_head}
+        with {:ok, ref} <- branch_ref(branch, :invalid_head),
+             {:ok, id} <- head_owner(repository, actor, String.trim(owner), head_repo, permission) do
+          {:ok, id, ref}
         end
+
+      _ ->
+        {:error, :invalid_head}
     end
   end
 
-  defp head_ref(_repository, _value), do: {:error, :invalid_head}
+  defp head_ref(_, _, _, _, _), do: {:error, :invalid_head}
+
+  defp head_owner(repository, actor, owner, name, permission) do
+    {owner, name} =
+      case String.split(owner, "/", parts: 2) do
+        [slug, explicit] when is_nil(name) -> {slug, explicit}
+        _ -> {owner, name || repository.slug}
+      end
+
+    case public_owner(owner) do
+      {:ok, %{id: id}} when id == repository.owner_user_id ->
+        if is_binary(name) and ForgeRepos.Repository.normalize_slug(name) == repository.slug,
+          do: {:ok, repository.id},
+          else: ForkHead.resolve(repository, actor, owner, name, permission)
+
+      {:ok, _} ->
+        ForkHead.resolve(repository, actor, owner, name, permission)
+
+      _ ->
+        {:error, :cross_repository_head}
+    end
+  end
+
+  defp resolve_head(%{id: id}, id, path, ref), do: resolve_ref_path(path, ref, :invalid_head)
+
+  defp resolve_head(repository, id, path, ref) do
+    deadline = System.monotonic_time(:millisecond) + GitCore.Limits.get(:content_deadline_ms)
+    ForkHead.snapshot(repository, id, ref, path, deadline)
+  end
 
   defp public_owner(owner) do
     case ForgeAccounts.get_public_user(owner) do
@@ -1213,8 +1289,8 @@ defmodule ForgePulls do
              id: expected_pull.id,
              repository_id: repository.id
            ),
-         true <- pull.head_repository_id == repository.id do
-      comparison_pair(path, pull)
+         true <- ForkHead.available?(repository, pull.head_repository_id) do
+      comparison_pair(path, pull, repository)
     else
       false -> {:error, :cross_repository_head}
       nil -> {:error, :not_found}
@@ -1225,10 +1301,10 @@ defmodule ForgePulls do
   # A completed two-parent merge is durable evidence even for older rows where
   # a later detail read refreshed the stored branch tips. Imported squash and
   # rebase merges retain their provider snapshots instead.
-  defp comparison_pair(path, %PullRequest{merged_at: merged_at} = pull)
+  defp comparison_pair(path, %PullRequest{merged_at: merged_at} = pull, _repository)
        when not is_nil(merged_at) do
     {base, head} =
-      case GitCore.commit(path, pull.merge_commit_sha) do
+      case is_binary(pull.merge_commit_sha) && GitCore.commit(path, pull.merge_commit_sha) do
         {:ok, %{parents: [base, head]}} -> {base, head}
         _ -> {pull.base_sha, pull.head_sha}
       end
@@ -1236,8 +1312,8 @@ defmodule ForgePulls do
     {:ok, %{ref: pull.head_ref, oid: head}, %{ref: pull.base_ref, oid: base}}
   end
 
-  defp comparison_pair(path, pull) do
-    with {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
+  defp comparison_pair(path, pull, repository) do
+    with {:ok, head} <- resolve_head(repository, pull.head_repository_id, path, pull.head_ref),
          {:ok, base} <- resolve_ref_path(path, pull.base_ref, :invalid_base) do
       {:ok, head, base}
     end
@@ -1249,6 +1325,9 @@ defmodule ForgePulls do
       _ -> default
     end
   end
+
+  defp distinct_refs(id, id, head, base), do: distinct_refs(head, base)
+  defp distinct_refs(_, _, _, _), do: :ok
 
   defp distinct_refs(head, base), do: if(head == base, do: {:error, :head_equals_base}, else: :ok)
 
@@ -1560,6 +1639,13 @@ defmodule ForgePulls do
       |> ForgeIssues.load_issue_metadata_by_ids(repository, actor)
       |> Map.new(&{&1.id, &1})
 
+    names = ForgeRepos.Fork.public_names(repository, Enum.map(pulls, & &1.head_repository_id))
+
+    pulls =
+      Enum.map(pulls, fn pull ->
+        %{pull | head_repository_name: names[pull.head_repository_id]}
+      end)
+
     load_issues_with_analysis(pulls, issues_by_id, repository, absolute_deadline)
     |> case do
       {:ok, loaded} -> {:ok, Enum.reverse(loaded)}
@@ -1567,8 +1653,16 @@ defmodule ForgePulls do
     end
   end
 
+  # Source names are resolved from the current public network for this page.
+  # Mutation paths verify the source independently and never trust this field.
+  defp comparable?(repository, pull),
+    do: repository.id == pull.head_repository_id or is_binary(pull.head_repository_name)
+
   defp load_issues_with_analysis(pulls, issues_by_id, repository, absolute_deadline) do
-    if Enum.any?(pulls, &(is_nil(&1.analysis) and &1.head_repository_id == repository.id)) do
+    if Enum.any?(
+         pulls,
+         &(is_nil(&1.analysis) and comparable?(repository, &1))
+       ) do
       with_read_path(repository, fn path ->
         reduce_loaded_issues(pulls, issues_by_id, repository, absolute_deadline, path)
       end)
@@ -1597,18 +1691,20 @@ defmodule ForgePulls do
     end
   end
 
-  defp refresh_analysis(%{head_repository_id: head_id} = pull, repository)
-       when head_id != repository.id,
-       do: {:ok, %{pull | analysis: unknown_analysis(pull)}}
-
   defp refresh_analysis(%PullRequest{merged_at: merged_at} = pull, _repository)
-       when not is_nil(merged_at),
-       do: {:ok, pull}
+       when not is_nil(merged_at), do: {:ok, pull}
 
   defp refresh_analysis(pull, repository) do
+    if ForkHead.available?(repository, pull.head_repository_id) do
+      refresh_comparison(pull, repository)
+    else
+      {:ok, %{pull | analysis: unknown_analysis(pull)}}
+    end
+  end
+
+  defp refresh_comparison(pull, repository) do
     with_read_path(repository, fn path ->
-      with {:ok, head} <- resolve_ref_path(path, pull.head_ref, :invalid_head),
-           {:ok, base} <- resolve_ref_path(path, pull.base_ref, :invalid_base),
+      with {:ok, head, base} <- comparison_pair(path, pull, repository),
            {:ok, analysis} <- pull_analysis_path(path, base, head, []),
            {:ok, refreshed} <-
              ForgePulls.SnapshotRefresh.persist(pull, %{
@@ -1630,10 +1726,6 @@ defmodule ForgePulls do
 
   defp ensure_analysis(pull, repository, absolute_deadline, path)
 
-  defp ensure_analysis(%{head_repository_id: head_id} = pull, repository, _deadline, _path)
-       when head_id != repository.id,
-       do: {:ok, %{pull | analysis: unknown_analysis(pull)}}
-
   defp ensure_analysis(
          %PullRequest{analysis: %GitCore.MergeAnalysis{}} = pull,
          _repository,
@@ -1642,15 +1734,13 @@ defmodule ForgePulls do
        ),
        do: {:ok, pull}
 
-  defp ensure_analysis(pull, repository, absolute_deadline, nil) do
-    with_read_path(repository, fn path ->
-      ensure_analysis(pull, repository, absolute_deadline, path)
-    end)
-  end
+  defp ensure_analysis(pull, _repository, _deadline, nil),
+    do: {:ok, %{pull | analysis: unknown_analysis(pull)}}
 
-  defp ensure_analysis(pull, _repository, absolute_deadline, path) when is_binary(path) do
+  defp ensure_analysis(pull, repository, absolute_deadline, path) when is_binary(path) do
     with true <- absolute_deadline > System.monotonic_time(:millisecond),
-         {:ok, head, base} <- comparison_pair(path, pull),
+         true <- comparable?(repository, pull),
+         {:ok, head, base} <- comparison_pair(path, pull, repository),
          remaining when remaining > 0 <-
            absolute_deadline - System.monotonic_time(:millisecond),
          {:ok, analysis} <- pull_analysis_path(path, base, head, deadline_ms: remaining) do
@@ -1726,7 +1816,7 @@ defmodule ForgePulls do
       can_close: Map.get(issue_capabilities, :can_close, false),
       can_comment: Map.get(issue_capabilities, :can_comment, false),
       can_merge:
-        pull.head_repository_id == repository.id and repository.allow_merge_commit and
+        comparable?(repository, pull) and repository.allow_merge_commit and
           Map.get(issue_capabilities, :can_manage_relationships, false) and
           issue.state == :open and not pull.draft and is_nil(pull.merged_at) and
           pull.analysis.mergeable
@@ -1859,7 +1949,12 @@ defmodule ForgePulls do
   end
 
   defp normalize_optional_head(_repository, nil), do: {:ok, nil}
-  defp normalize_optional_head(repository, value), do: head_ref(repository, value)
+
+  defp normalize_optional_head(repository, value) do
+    with {:ok, id, ref} <- head_ref(repository, nil, value, nil, :repository_read),
+         do: {:ok, {id, ref}}
+  end
+
   defp normalize_optional_base(nil), do: {:ok, nil}
   defp normalize_optional_base(value), do: branch_ref(value, :invalid_base)
 
@@ -1867,6 +1962,10 @@ defmodule ForgePulls do
   defp state_filter(state), do: dynamic([_pull, issue], issue.state == ^state)
 
   defp ref_filter(_field, nil), do: dynamic(true)
+
+  defp ref_filter(:head_ref, {id, ref}),
+    do: dynamic([pull, _issue], pull.head_repository_id == ^id and pull.head_ref == ^ref)
+
   defp ref_filter(field, value), do: dynamic([pull, _issue], field(pull, ^field) == ^value)
 
   defp apply_order(query, sort, direction) do

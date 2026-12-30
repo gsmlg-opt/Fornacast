@@ -39,6 +39,31 @@ defmodule FornacastWeb.RepositoryController do
     |> render_new(user, %{}, "Repository parameters are required.")
   end
 
+  def fork(conn, %{"owner" => owner, "repo" => slug} = params) do
+    actor = conn.assigns.current_user
+    target = Map.get(params, "target_owner", actor.username)
+    attrs = Map.take(params, ["name"])
+
+    with {:ok, source} <-
+           ForgeRepos.fetch_authorized_repository(actor, owner, slug, :repository_read),
+         true <- is_binary(target),
+         {:ok, account} <- ForgeAccounts.repository_owner_by_slug_for(actor, target),
+         {:ok, child} <-
+           ForgeRepos.fork_repository(
+             actor,
+             source,
+             account,
+             attrs,
+             FornacastWeb.RequestMetadata.from_conn(conn)
+           ) do
+      redirect(conn, to: "/#{account.username}/#{child.slug}")
+    else
+      {:error, :unauthorized} -> RepositoryWeb.error(conn, nil, :forbidden)
+      {:error, reason} -> RepositoryWeb.error(conn, nil, reason)
+      false -> RepositoryWeb.error(conn, nil, :not_found)
+    end
+  end
+
   def show(conn, %{"owner" => owner_slug, "repo" => repo_slug} = params) do
     with_readable_repository(conn, owner_slug, repo_slug, fn owner, repository, viewer ->
       case ref_selector(params["ref"]) do

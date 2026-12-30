@@ -51,6 +51,13 @@ defmodule FornacastAPI.Error do
   def from_domain(reason, url) when reason in [:head_changed, :ref_conflict],
     do: new(409, "Conflict", url)
 
+  def from_domain(reason, url)
+      when reason in [:invalid_head, :invalid_base, :head_equals_base, :cross_repository_head] do
+    field = if reason == :invalid_base, do: "base", else: "head"
+    errors = [%{resource: "PullRequest", field: field, code: :invalid}]
+    new(422, "Validation Failed", url, errors: errors)
+  end
+
   def from_domain(:entity_too_large, url), do: new(413, "Payload Too Large", url)
   def from_domain({:payload_too_large, _resource}, url), do: new(413, "Payload Too Large", url)
   def from_domain(:immutable, url), do: new(422, "Release is immutable", url)

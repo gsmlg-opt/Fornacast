@@ -16,6 +16,31 @@
           <.dm_link href={refs_path(@result.chrome, :tag)}>
             {@result.chrome.ref_summary.tag_count} tags
           </.dm_link>
+          <details :if={@result.chrome.viewer} class="grid gap-2" data-fork>
+            <summary class="cursor-pointer">Fork</summary>
+            <form
+              action={repository_base(@result.chrome) <> "/forks"}
+              method="post"
+              class="grid gap-2 py-3"
+            >
+              <input type="hidden" name="_csrf_token" value={csrf_token()} />
+              <.dm_input
+                id="fork-owner"
+                name="target_owner"
+                label="New owner"
+                value={@result.chrome.viewer.username}
+                required
+              />
+              <.dm_input
+                id="fork-name"
+                name="name"
+                label="Repository name"
+                value={@result.chrome.repository.slug}
+                required
+              />
+              <.dm_btn type="submit" variant="primary">Create fork</.dm_btn>
+            </form>
+          </details>
         </section>
 
         <.fc_ref_controls

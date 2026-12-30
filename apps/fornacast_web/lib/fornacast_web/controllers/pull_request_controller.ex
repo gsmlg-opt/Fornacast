@@ -71,6 +71,26 @@ defmodule FornacastWeb.PullRequestController do
     end
   end
 
+  def create(conn, %{"owner" => owner, "repo" => slug, "preview" => "true"} = params) do
+    with {:ok, context} <- RepositoryWeb.fetch(conn, owner, slug),
+         {:ok, attrs} <- pull_attrs(params),
+         {:ok, branches} <- pulls(conn).branch_options(context.repository, context.viewer),
+         {:ok, result} <- pull_page(conn, context),
+         {:ok, comparison} <-
+           comparison(conn, context, Map.merge(%{"head" => "", "base" => ""}, attrs)) do
+      render_new(conn, result, branches, safe_pull_attrs(params), comparison, [])
+    else
+      {:error, {:validation, errors}} ->
+        render_create_error(conn, owner, slug, params, errors)
+
+      {:error, reason} when reason in @pull_ref_errors ->
+        render_create_error(conn, owner, slug, params, ref_errors(reason))
+
+      {:error, reason} ->
+        RepositoryWeb.error(conn, nil, reason)
+    end
+  end
+
   def create(conn, %{"owner" => owner_slug, "repo" => repository_slug} = params) do
     with {:ok, context} <- RepositoryWeb.fetch(conn, owner_slug, repository_slug),
          {:ok, attrs} <- pull_attrs(params),
@@ -420,6 +440,12 @@ defmodule FornacastWeb.PullRequestController do
   end
 
   defp pull_attrs(%{"pull" => attrs}) when is_map(attrs) do
+    attrs =
+      case attrs["fork_head"] do
+        value when value in [nil, ""] -> attrs
+        value -> Map.put(attrs, "head", value)
+      end
+
     attrs = Map.take(attrs, ["title", "body", "head", "base"])
 
     case Enum.find(["title", "body", "head", "base"], fn field ->
@@ -433,7 +459,7 @@ defmodule FornacastWeb.PullRequestController do
   defp pull_attrs(_params), do: validation("base")
 
   defp safe_pull_attrs(%{"pull" => attrs}) when is_map(attrs) do
-    Map.new(["title", "body", "head", "base"], fn field ->
+    Map.new(["title", "body", "head", "base", "fork_head"], fn field ->
       value = Map.get(attrs, field, "")
       {field, if(is_binary(value), do: value, else: "")}
     end)
